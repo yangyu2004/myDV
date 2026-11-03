@@ -912,12 +912,15 @@
     :goto_7
     instance-of v0, p1, Lf6/k;
 
-    .line 265
-    .line 266
-    if-nez v0, :cond_f
+    if-eqz v0, :cond_col_ok
 
-    .line 267
-    .line 268
+    const-string v0, "Collect Result.failure"
+
+    invoke-static {v0, p1}, Lcom/github/mytv/dv/MyLog;->logError(Ljava/lang/String;Ljava/lang/Object;)V
+
+    goto :cond_f
+
+    :cond_col_ok
     check-cast p1, Lcom/github/mytv/dv/model/UserWorksResponse;
 
     .line 269

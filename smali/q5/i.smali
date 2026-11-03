@@ -861,12 +861,15 @@
     .line 280
     instance-of v1, p1, Lf6/k;
 
-    .line 281
-    .line 282
-    if-nez v1, :cond_15
+    if-eqz v1, :cond_fav_ok
 
-    .line 283
-    .line 284
+    const-string v1, "Favorite Result.failure"
+
+    invoke-static {v1, p1}, Lcom/github/mytv/dv/MyLog;->logError(Ljava/lang/String;Ljava/lang/Object;)V
+
+    goto :cond_15
+
+    :cond_fav_ok
     check-cast p1, Lcom/github/mytv/dv/model/UserWorksResponse;
 
     .line 285

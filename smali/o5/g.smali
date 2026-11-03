@@ -335,6 +335,24 @@
     .line 97
     .line 98
     :cond_2
+    invoke-virtual {p1}, Lokhttp3/Response;->request()Lokhttp3/Request;
+
+    move-result-object v4
+
+    invoke-virtual {v4}, Lokhttp3/Request;->url()Lokhttp3/HttpUrl;
+
+    move-result-object v4
+
+    invoke-virtual {v4}, Lokhttp3/HttpUrl;->toString()Ljava/lang/String;
+
+    move-result-object v4
+
+    invoke-virtual {p1}, Lokhttp3/Response;->code()I
+
+    move-result v5
+
+    invoke-static {v5, v4, v2, p1}, Lcom/github/mytv/dv/MyLog;->logHttp(ILjava/lang/String;Ljava/lang/String;Lokhttp3/Response;)V
+
     invoke-virtual {p1}, Lokhttp3/Response;->isSuccessful()Z
 
     .line 99

@@ -12,6 +12,10 @@
 
 .field public h:I
 
+.field public i:I
+
+.field public j:I
+
 
 # direct methods
 .method public constructor <init>(Lo5/a0;Ll6/c;)V
