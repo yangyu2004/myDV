@@ -119,6 +119,16 @@
     goto :goto_2
 
 :cond_check_exit
+    # MOD: FEED 上若有记录的来源页,先回来源页并清除记录(不再双击退出)
+    iget-object v3, v0, Lq5/h;->d:Lq5/l;
+    if-eqz v3, :cond_exit_orig
+    iget-object v4, v0, Lq5/h;->b:Li7/g0;
+    invoke-virtual {v4, v3}, Li7/g0;->h(Ljava/lang/Object;)V
+    const/4 v3, 0x0
+    iput-object v3, v0, Lq5/h;->d:Lq5/l;
+    goto :goto_2
+
+:cond_exit_orig
     invoke-static {}, Ljava/lang/System;->currentTimeMillis()J
     move-result-wide v0
     iget-object v2, p0, Ln5/m;->k:Lf1/m1;

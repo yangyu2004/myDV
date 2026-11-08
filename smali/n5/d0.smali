@@ -6834,9 +6834,14 @@
 
     move-object/from16 v1, p0
 
+    # MOD: 抽屉关闭时不合成 Tab 行,防止焦点残留到隐形 Tab 导致左右键误切页面
+    # (只跳过 invoke,寄存器 move 保留,保证 dex 校验器两条路径类型一致)
+    if-eqz v20, :cond_skip_tabrow
+
     .line 396
     invoke-static/range {v0 .. v6}, Ln5/d0;->g(Ljava/util/List;Lq5/l;Lu6/l;ILt1/p;Lf1/p;I)V
 
+    :cond_skip_tabrow
     if-eqz v20, :cond_19
 
     const v0, -0xd7e9c33

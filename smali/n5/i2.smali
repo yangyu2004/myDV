@@ -2784,7 +2784,8 @@
 
     .line 1311
     .line 1312
-    const/4 v7, 0x2
+    # MOD: 聚焦边框加粗 2dp->4dp,光标更清晰
+    const/4 v7, 0x4
 
     .line 1313
     int-to-float v7, v7
@@ -3205,7 +3206,7 @@
 
     .line 1510
     .line 1511
-    const v14, 0x3f828f5c    # 1.02f
+    const v14, 0x3d933333    # 1.15f (MOD: 聚焦缩放增强,原1.02f几乎不可见)
 
     .line 1512
     .line 1513

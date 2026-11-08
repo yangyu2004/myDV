@@ -6,3 +6,5 @@ dist/*.idsig
 __pycache__/
 *.pyc
 
+jadx-debug/
+jadx-out/

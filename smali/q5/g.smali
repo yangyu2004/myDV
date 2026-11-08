@@ -467,8 +467,15 @@
     .line 42
     iget-object v0, p0, Lq5/g;->e:Lq5/h;
 
-    .line 43
-    .line 44
+    # MOD: 记录来源 Tab,返回键可回到来源页(收藏/搜索等)而不是困在首页/退出
+    iget-object v1, v0, Lq5/h;->b:Li7/g0;
+    invoke-virtual {v1}, Li7/g0;->getValue()Ljava/lang/Object;
+    move-result-object v1
+    check-cast v1, Lq5/l;
+    sget-object v2, Lq5/l;->e:Lq5/l;
+    if-eq v1, v2, :cond_skip_save_tab
+    iput-object v1, v0, Lq5/h;->d:Lq5/l;
+    :cond_skip_save_tab
     sget-object v1, Lq5/l;->e:Lq5/l;
 
     .line 45

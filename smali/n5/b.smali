@@ -9821,7 +9821,7 @@
 
     .line 323
     .line 324
-    const v6, 0x3f866666    # 1.05f
+    const v6, 0x3f933333    # 1.15f (MOD: 子标签聚焦缩放增强,原1.05f)
 
     .line 325
     .line 326
@@ -10356,7 +10356,8 @@
 
     .line 585
     .line 586
-    const/4 v1, 0x2
+    # MOD: 设置行聚焦边框 2dp->4dp
+    const/4 v1, 0x4
 
     .line 587
     int-to-float v1, v1
