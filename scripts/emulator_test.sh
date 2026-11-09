@@ -2,6 +2,7 @@
 # myDV 模拟器冒烟测试:装APK→启动→按键导航→截图存证
 # 用法: bash scripts/emulator_test.sh
 set -u
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ADB="$HOME/Library/Android/sdk/platform-tools/adb"
 EMU="$HOME/Library/Android/sdk/emulator/emulator"
 AVD="mydv_tv"
@@ -11,7 +12,7 @@ shot() { $ADB -s emulator-5554 exec-out screencap -p > "$OUT/$1.png" 2>/dev/null
 key() { $ADB -s emulator-5554 shell input keyevent "$1"; sleep "${2:-1.2}"; }
 
 echo "== 安装 APK =="
-$ADB -s emulator-5554 install -r "$HOME/.gemini/antigravity/scratch/myDV/dist/myDV-v1.0.5-mod.apk" || exit 1
+$ADB -s emulator-5554 install -r "$DIR/dist/myDV-v1.0.5-mod2.apk" || exit 1
 
 echo "== 启动 =="
 $ADB -s emulator-5554 shell am start -n com.github.mytv.dv/.MainActivity

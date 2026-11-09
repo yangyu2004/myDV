@@ -8,7 +8,7 @@
 - 投影仪在装版本（03:19 安装，含上会话调试探针）已拉取：
   `~/Downloads/MYDV_backup/myDV_v1.0.5-mod_installed_2026-11-09_review前备份.apk`
   MD5 `bc04c234608ee453432a917e84428569`（与当时 dist 一致）
-- 回滚命令（如新版本炸）：`adb -s 192.168.101.7:5555 install -r ~/Downloads/MYDV_backup/myDV_v1.0.5-mod_installed_2026-11-09_review前备份.apk`
+- 回滚命令（如新版本炸）：`adb -s <TV_IP>:5555 install -r ~/Downloads/MYDV_backup/myDV_v1.0.5-mod_installed_2026-11-09_review前备份.apk`
 
 ## 1. 视频预加载"设置未生效"——根因与修复（已改码，待装机）
 

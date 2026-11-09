@@ -33,7 +33,7 @@
 - **改进**：电视与投影仪场景下粉丝列表完全无实际价值，将原位置彻底移除，由“收藏”原位替换，界面整洁聚焦。
 
 ### 6. 防降级覆盖升级
-- **改进**：二进制补丁 Manifest `versionCode="100"`，支持在电视设备上直接平滑覆盖安装，无需卸载原有应用。
+- **改进**：二进制补丁 Manifest `versionCode` 100 → 135，支持在电视设备上直接平滑覆盖安装，无需卸载原有应用。
 
 ---
 
@@ -41,14 +41,16 @@
 
 已编译且签名的稳定 APK 可直接在 Releases 中下载：
 
-👉 **[前往 Releases 下载最新 APK (`myDV-v1.0.5-mod.apk`)](https://github.com/yangyu2004/myDV/releases)**
+👉 **[前往 Releases 下载最新 APK (`myDV-v1.0.5-mod2.apk`)](https://github.com/yangyu2004/myDV/releases)**
+
+> ⚠️ **旧版（v1.0.5-mod 及更早）升级注意**：v1.0.5-mod2 起更换了全新签名密钥，无法直接覆盖安装，请先卸载旧版再安装（登录态会丢失，需重新登录）。
 
 ### 安装方式：
 1. **U 盘安装**：下载 APK 存入 U 盘，插到电视/投影仪上通过文件管理器安装。
 2. **ADB 远程安装**：
    ```bash
    adb connect <电视IP>:5555
-   adb install -r myDV-v1.0.5-mod.apk
+   adb install -r myDV-v1.0.5-mod2.apk
    ```
 
 ---
@@ -59,8 +61,18 @@
 
 ### 环境依赖
 - **Java Runtime**：JDK 17 或以上
-- **Android SDK Build-Tools**（可选，脚本会自动检测系统路径中的 `zipalign` 与 `apksigner`）
+- **Android SDK Build-Tools**（可选，脚本会自动检测 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 及常见路径中的 `zipalign` 与 `apksigner`）
 - **Python 3**（用于构建 Manifest 补丁）
+
+### 构建前置
+1. **基础包**：从原项目 Release 下载原版 `myDV_v1.0.5` APK，放置为 `base/base.apk`（版权原因不入库）。
+2. **签名密钥**：自行生成 keystore（不入库），脚本按以下顺序读取：
+   - 密钥路径：环境变量 `MYDV_KEYSTORE`，默认 `~/.mydv-signing/mydv-release-v2.jks`
+   - 密钥密码：环境变量 `MYDV_KS_PASS`，默认读取 `~/.mydv-signing/mydv.pass`
+   ```bash
+   keytool -genkeypair -keystore ~/.mydv-signing/mydv-release-v2.jks -alias mydv \
+     -keyalg RSA -keysize 4096 -validity 10950 -storetype PKCS12
+   ```
 
 ### 构建步骤
 ```bash
@@ -70,7 +82,7 @@ cd myDV
 # 执行一键构建脚本（自动汇编 DEX、注入基础包、对齐并签名）
 ./scripts/build.sh
 ```
-构建产物将输出至：`dist/myDV-v1.0.5-mod.apk`。
+构建产物将输出至：`dist/myDV-v1.0.5-mod2.apk`。
 
 ---
 

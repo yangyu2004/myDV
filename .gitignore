@@ -1,10 +1,17 @@
 # Build outputs
 build/
-dist/*.idsig
+dist/
 .DS_Store
 *.log
 __pycache__/
 *.pyc
+
+# 签名密钥与二进制底包（永不入库）
+*.jks
+*.keystore
+*.p12
+*.apk
+base/
 
 jadx-debug/
 jadx-out/

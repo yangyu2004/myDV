@@ -23,13 +23,20 @@ if ! command -v java >/dev/null 2>&1; then
     exit 1
 fi
 
-# 2. 查找 Android 构建工具 (zipalign, apksigner)
+# 2. 查找 Android 构建工具 (zipalign, apksigner)：优先 ANDROID_SDK_ROOT / ANDROID_HOME，再试常见路径
 ZIPALIGN=""
 APKSIGNER=""
-if [ -d "/Users/jiangyou/android-sdk/build-tools/30.0.3" ]; then
-    ZIPALIGN="/Users/jiangyou/android-sdk/build-tools/30.0.3/zipalign"
-    APKSIGNER="/Users/jiangyou/android-sdk/build-tools/30.0.3/apksigner"
-fi
+SDK_CANDIDATES=("${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk" "$HOME/android-sdk")
+for _sdk in "${SDK_CANDIDATES[@]}"; do
+    if [ -n "$_sdk" ] && [ -d "$_sdk/build-tools" ]; then
+        _bt=$(ls -d "$_sdk"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+        if [ -n "$_bt" ] && [ -f "$_bt/zipalign" ]; then
+            ZIPALIGN="$_bt/zipalign"
+            APKSIGNER="$_bt/apksigner"
+            break
+        fi
+    fi
+done
 
 if [ -z "$ZIPALIGN" ] || [ ! -f "$ZIPALIGN" ]; then
     ZIPALIGN=$(command -v zipalign || true)
@@ -56,9 +63,13 @@ echo "-> Extracting compiled classes.dex..."
 unzip -q -o "$BUILD_DIR/compiled.apk" "classes.dex" -d "$BUILD_DIR"
 
 echo "-> Patching base APK with new DEX..."
+if [ ! -f "$DIR/base/base.apk" ]; then
+    echo "Error: base/base.apk 不存在。请从原项目 Release 下载原版 myDV_v1.0.5 APK 并放置到 base/base.apk（该文件不入库）。"
+    exit 1
+fi
 cp "$DIR/base/base.apk" "$BUILD_DIR/unaligned.apk"
 
-# 从 compiled.apk 获取 Manifest 并补丁 versionCode 为 120 (0x78)，确保顺利覆盖安装
+# 从 compiled.apk 获取 Manifest 并补丁 versionCode 为 135 (0x87)，确保顺利覆盖安装
 python3 -c "
 import zipfile, io
 with open('$BUILD_DIR/unaligned.apk', 'rb') as f:
@@ -86,8 +97,23 @@ with open('$BUILD_DIR/unaligned.apk', 'wb') as f:
 "
 
 echo "-> Aligning and signing APK..."
-OUTPUT_APK="$DIST_DIR/myDV-v1.0.5-mod.apk"
-KEYSTORE="$DIR/scripts/key.jks"
+OUTPUT_APK="$DIST_DIR/myDV-v1.0.5-mod2.apk"
+
+# 签名密钥不入库：优先环境变量 MYDV_KEYSTORE / MYDV_KS_PASS，否则用默认路径
+KEYSTORE="${MYDV_KEYSTORE:-$HOME/.mydv-signing/mydv-release-v2.jks}"
+if [ ! -f "$KEYSTORE" ]; then
+    echo "Error: signing keystore not found: $KEYSTORE"
+    echo "  生成方式: keytool -genkeypair -keystore <路径> -alias mydv -keyalg RSA -keysize 4096 -validity 10950 -storetype PKCS12"
+    exit 1
+fi
+if [ -n "$MYDV_KS_PASS" ]; then
+    KS_PASS="$MYDV_KS_PASS"
+elif [ -f "$HOME/.mydv-signing/mydv.pass" ]; then
+    KS_PASS=$(cat "$HOME/.mydv-signing/mydv.pass")
+else
+    echo "Error: 未提供签名密码。请设置 MYDV_KS_PASS 或创建 $HOME/.mydv-signing/mydv.pass (0600)。"
+    exit 1
+fi
 
 if [ -n "$ZIPALIGN" ] && [ -x "$ZIPALIGN" ]; then
     "$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$OUTPUT_APK"
@@ -96,7 +122,7 @@ else
 fi
 
 if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-    "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass pass:123456 --ks-key-alias mydv --key-pass pass:123456 "$OUTPUT_APK"
+    "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --ks-key-alias mydv "$OUTPUT_APK"
     "$APKSIGNER" verify -v "$OUTPUT_APK"
 fi
 
