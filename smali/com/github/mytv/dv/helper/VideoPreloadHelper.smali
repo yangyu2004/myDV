@@ -209,6 +209,170 @@
     throw p0
 .end method
 
+.method private static selectUrlByQuality(Lcom/github/mytv/dv/model/Aweme;)Ljava/lang/String;
+    .locals 8
+
+    const/4 v1, 0x0
+    if-eqz p0, :cond_aweme
+    return-object v1
+
+    :cond_aweme
+    invoke-virtual {p0}, Lcom/github/mytv/dv/model/Aweme;->getVideo()Lcom/github/mytv/dv/model/Video;
+
+    move-result-object p0
+
+    if-eqz p0, :cond_ret_null
+
+    invoke-virtual {p0}, Lcom/github/mytv/dv/model/Video;->getBitRate()Ljava/util/List;
+
+    move-result-object v2
+
+    if-eqz v2, :cond_ret_null
+
+    invoke-interface {v2}, Ljava/util/List;->isEmpty()Z
+
+    move-result v3
+
+    if-nez v3, :cond_ret_null
+
+    invoke-static {}, Lo5/d0;->getVideoResolution()Ljava/lang/String;
+
+    move-result-object v0
+
+    const-string v3, "1080p"
+
+    invoke-virtual {v0, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v3
+    if-eqz v3, :chk_720
+
+    const-string v0, "1080"
+    goto :have_tag
+
+    :chk_720
+    const-string v3, "720p"
+
+    invoke-virtual {v0, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v3
+    if-eqz v3, :chk_480
+
+    const-string v0, "720"
+    goto :have_tag
+
+    :chk_480
+    const-string v3, "480p"
+
+    invoke-virtual {v0, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v3
+    if-eqz v3, :tag_auto
+
+    const-string v0, "480"
+    goto :have_tag
+
+    :tag_auto
+    const-string v0, ""
+
+    :have_tag
+    invoke-interface {v2}, Ljava/util/List;->iterator()Ljava/util/Iterator;
+
+    move-result-object v2
+
+    :loop_bitrate
+    invoke-interface {v2}, Ljava/util/Iterator;->hasNext()Z
+
+    move-result v3
+    if-eqz v3, :cond_ret_null
+
+    invoke-interface {v2}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+
+    move-result-object v3
+
+    check-cast v3, Lcom/github/mytv/dv/model/BitRate;
+
+    if-eqz v3, :loop_bitrate
+
+    invoke-virtual {v3}, Lcom/github/mytv/dv/model/BitRate;->getGearName()Ljava/lang/String;
+
+    move-result-object v4
+
+    if-eqz v4, :loop_bitrate
+
+    invoke-virtual {v4, v0}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+
+    move-result v4
+    if-eqz v4, :loop_bitrate
+
+    invoke-virtual {v3}, Lcom/github/mytv/dv/model/BitRate;->getPlayAddr()Lcom/github/mytv/dv/model/PlayAddr;
+
+    move-result-object v3
+
+    if-eqz v3, :loop_bitrate
+
+    invoke-virtual {v3}, Lcom/github/mytv/dv/model/PlayAddr;->getUrlList()Ljava/util/List;
+
+    move-result-object v3
+
+    if-eqz v3, :loop_bitrate
+
+    invoke-interface {v3}, Ljava/util/List;->isEmpty()Z
+
+    move-result v4
+    if-nez v4, :loop_bitrate
+
+    invoke-interface {v3}, Ljava/util/List;->size()I
+
+    move-result v5
+
+    const/4 v6, 0x0
+
+    :loop_pick
+    if-ge v6, v5, :pick_first
+
+    invoke-interface {v3, v6}, Ljava/util/List;->get(I)Ljava/lang/Object;
+
+    move-result-object v4
+
+    check-cast v4, Ljava/lang/String;
+
+    add-int/lit8 v6, v6, 0x1
+
+    if-eqz v4, :loop_pick
+
+    const-string v7, "douyin.com"
+
+    invoke-virtual {v4, v7}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+
+    move-result v7
+    if-eqz v7, :loop_pick
+
+    const-string v7, "douyinvod"
+
+    invoke-virtual {v4, v7}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+
+    move-result v7
+    if-nez v7, :loop_pick
+
+    return-object v4
+
+    :pick_first
+    const/4 v6, 0x0
+
+    invoke-interface {v3, v6}, Ljava/util/List;->get(I)Ljava/lang/Object;
+
+    move-result-object v4
+
+    check-cast v4, Ljava/lang/String;
+
+    if-eqz v4, :loop_bitrate
+
+    return-object v4
+
+    :cond_ret_null
+    return-object v1
+.end method
+
 .method public static getPlayUrl(Lcom/github/mytv/dv/model/Aweme;)Ljava/lang/String;
     .locals 7
 
@@ -221,6 +385,17 @@
 
     .line 117
     :cond_0
+
+    # MOD: 先按播放端同款清晰度选择链取URL(BitRate+video_resolution),保证缓存key与播放一致
+    invoke-static {p0}, Lcom/github/mytv/dv/helper/VideoPreloadHelper;->selectUrlByQuality(Lcom/github/mytv/dv/model/Aweme;)Ljava/lang/String;
+
+    move-result-object v1
+
+    if-eqz v1, :cond_pre_fb
+
+    return-object v1
+
+    :cond_pre_fb
     :try_start_0
     invoke-virtual {p0}, Lcom/github/mytv/dv/model/Aweme;->getVideo()Lcom/github/mytv/dv/model/Video;
 
@@ -705,7 +880,7 @@
 .end method
 
 .method public static preloadNext(Ljava/util/List;I)V
-    .locals 4
+    .locals 6
     .annotation system Ldalvik/annotation/Signature;
         value = {
             "(",
@@ -750,6 +925,26 @@
 
     .line 165
     :goto_0
+
+    # MOD: 观测日志,实机logcat可直接看到当前生效的预加载数
+    sget-object v2, Lcom/github/mytv/dv/helper/VideoPreloadHelper;->TAG:Ljava/lang/String;
+
+    new-instance v3, Ljava/lang/StringBuilder;
+
+    invoke-direct {v3}, Ljava/lang/StringBuilder;-><init>()V
+
+    const-string v4, "preloadNext count="
+
+    invoke-virtual {v3, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    invoke-virtual {v3, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+
+    invoke-virtual {v3}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+
+    move-result-object v3
+
+    invoke-static {v2, v3}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
+
     if-gtz v1, :cond_1
 
     goto :goto_1

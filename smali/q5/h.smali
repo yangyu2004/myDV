@@ -3,6 +3,10 @@
 .source "r8-map-id-a9865b84ca854aabc8efa3b6ab91a4d72c7f43f3dad3e5e7f1af8d3a0fd9c9b2"
 
 
+# static fields
+.field public static modKeepSource:Z
+
+
 # instance fields
 .field public final b:Li7/g0;
 
@@ -164,6 +168,32 @@
 .method public final e(Lq5/l;)V
     .locals 2
 
+    # MOD: 一次性来源保留标志(f/g点视频/用户前置位);否则切到非FEED页清空来源记录,防返回串页
+    sget-boolean v0, Lq5/h;->modKeepSource:Z
+
+    if-eqz v0, :mod_do_clean
+
+    const/4 v0, 0x0
+
+    sput-boolean v0, Lq5/h;->modKeepSource:Z
+
+    goto :mod_e_start
+
+    :mod_do_clean
+    sget-object v0, Lq5/l;->e:Lq5/l;
+
+    if-eq p1, v0, :mod_pre_merge
+
+    const/4 v0, 0x0
+
+    iput-object v0, p0, Lq5/h;->d:Lq5/l;
+
+    goto :mod_e_start
+
+    :mod_pre_merge
+    const/4 v0, 0x0
+
+    :mod_e_start
     .line 1
     invoke-virtual {p1}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
 

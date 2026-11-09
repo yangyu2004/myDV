@@ -473,9 +473,16 @@
     move-result-object v1
     check-cast v1, Lq5/l;
     sget-object v2, Lq5/l;->e:Lq5/l;
+    const/4 v3, 0x0
+    if-eq v1, v2, :cond_skip_save_tab
+    # MOD: 当前已在用户页时不覆盖来源(继承更早来源,防返回循环)
+    sget-object v2, Lq5/l;->h:Lq5/l;
     if-eq v1, v2, :cond_skip_save_tab
     iput-object v1, v0, Lq5/h;->d:Lq5/l;
+    const/4 v3, 0x1
     :cond_skip_save_tab
+    # MOD: 一次性保留标志(仅真实记录了来源时置位,免被 e() 清理)
+    sput-boolean v3, Lq5/h;->modKeepSource:Z
     sget-object v1, Lq5/l;->e:Lq5/l;
 
     .line 45
@@ -526,7 +533,20 @@
 
     .line 13
     .line 14
+    # MOD: 记录用户页来源;当前已在用户页时不覆盖(防返回循环)
+    sget-object v2, Lq5/l;->h:Lq5/l;
+
+    const/4 v4, 0x0
+
+    if-eq v1, v2, :mod_g_skip_save
+
     iput-object v1, v0, Lq5/h;->d:Lq5/l;
+
+    const/4 v4, 0x1
+
+    :mod_g_skip_save
+
+    sput-boolean v4, Lq5/h;->modKeepSource:Z
 
     .line 15
     .line 16

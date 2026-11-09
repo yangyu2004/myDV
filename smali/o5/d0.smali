@@ -421,6 +421,28 @@
     return-void
 .end method
 
+.method public static getVideoResolution()Ljava/lang/String;
+    .locals 3
+
+    sget-object v0, Lo5/d0;->b:Landroid/content/SharedPreferences;
+    if-nez v0, :cond_has_prefs
+
+    const-string v0, "auto"
+    return-object v0
+
+    :cond_has_prefs
+    const-string v1, "video_resolution"
+    const-string v2, "auto"
+    invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    if-nez v0, :cond_ok
+
+    const-string v0, "auto"
+
+    :cond_ok
+    return-object v0
+.end method
+
 .method public static cyclePreloadCount()I
     .locals 2
 

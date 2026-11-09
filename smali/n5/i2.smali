@@ -2784,8 +2784,8 @@
 
     .line 1311
     .line 1312
-    # MOD: 聚焦边框加粗 2dp->4dp,光标更清晰
-    const/4 v7, 0x4
+    # MOD: 聚焦边框加粗 2dp->8dp,光标更清晰
+    const/16 v7, 0x8
 
     .line 1313
     int-to-float v7, v7
@@ -2886,6 +2886,22 @@
 
     .line 1358
     :goto_15
+
+    # MOD-TRACE: 标记 e=1 视频卡片分支被使用(装机后 logcat -s CardTrace 判定收藏列表走 e=1/e=2)
+    const-string v13, "CardTrace"
+
+    invoke-static {v13, v13}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
+
+    # MOD: 聚焦(边框宽>=2dp即聚焦态)时边框覆盖为亮白,与其他页面光标对比明显
+    const v13, 0x40200000    # 2.0f
+
+    cmpg-float v13, v7, v13
+
+    if-ltz v13, :mod_border_skip
+
+    const-wide v3, -0x1
+
+    :mod_border_skip
     invoke-static {v6}, Ll0/e;->a(F)Ll0/d;
 
     .line 1359
@@ -3206,7 +3222,7 @@
 
     .line 1510
     .line 1511
-    const v14, 0x3d933333    # 1.15f (MOD: 聚焦缩放增强,原1.02f几乎不可见)
+    const v14, 0x3fa00000    # 1.25f (MOD: 聚焦缩放增强,原1.02f几乎不可见)
 
     .line 1512
     .line 1513
