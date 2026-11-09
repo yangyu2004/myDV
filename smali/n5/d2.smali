@@ -345,7 +345,7 @@
 
     .line 134
     .line 135
-    const v7, 0x3f828f5c    # 1.02f
+    const v7, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.02f遥控器上不可见)
 
     .line 136
     .line 137

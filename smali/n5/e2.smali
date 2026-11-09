@@ -3976,7 +3976,7 @@
 
     .line 180
     .line 181
-    const v6, 0x3f828f5c    # 1.02f
+    const v6, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.02f遥控器上不可见)
 
     .line 182
     .line 183
@@ -6523,7 +6523,7 @@
 
     .line 146
     .line 147
-    const v6, 0x3f8a3d71    # 1.08f
+    const v6, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.08f遥控器上不可见)
 
     .line 148
     .line 149
@@ -9810,7 +9810,7 @@
 
     .line 176
     .line 177
-    const v16, 0x3f8a3d71    # 1.08f
+    const v16, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.08f遥控器上不可见)
 
     .line 178
     .line 179
@@ -10176,7 +10176,7 @@
 
     .line 353
     .line 354
-    const/4 v7, 0x2
+    const/4 v7, 0x6    # (MOD: 聚焦边框2dp→6dp,原宽度大屏不可见)
 
     .line 355
     int-to-float v7, v7
@@ -10223,7 +10223,7 @@
 
     .line 372
     .line 373
-    move-wide/from16 v13, v17
+    const-wide v13, -0x1    # (MOD: 聚焦边框色改纯白,原主题暗色与背景难辨)
 
     .line 374
     .line 375

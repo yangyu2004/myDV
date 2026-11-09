@@ -269,7 +269,7 @@
 
     .line 96
     .line 97
-    const v7, 0x3f8a3d71    # 1.08f
+    const v7, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.08f遥控器上不可见)
 
     .line 98
     .line 99

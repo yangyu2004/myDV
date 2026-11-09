@@ -232,7 +232,7 @@
 
     .line 78
     .line 79
-    const v3, 0x3f828f5c    # 1.02f
+    const v3, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.02f遥控器上不可见)
 
     .line 80
     .line 81
@@ -2326,7 +2326,7 @@
 
     .line 1102
     .line 1103
-    const v2, 0x3f828f5c    # 1.02f
+    const v2, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.02f遥控器上不可见)
 
     .line 1104
     .line 1105
@@ -4410,7 +4410,7 @@
 
     .line 2119
     .line 2120
-    const v3, 0x3f828f5c    # 1.02f
+    const v3, 0x3f8f5c29    # 1.12f (MOD: 聚焦缩放增强,原1.02f遥控器上不可见)
 
     .line 2121
     .line 2122
