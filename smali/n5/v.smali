@@ -1012,7 +1012,8 @@
 
     .line 447
     .line 448
-    if-ne v1, v4, :cond_b
+    # MOD: 顶栏全页面可用(收藏/搜索/用户/设置也能按菜单键弹出),不再限定FEED/LIVE
+    if-ne v1, v4, :cond_c
 
     .line 449
     .line 450

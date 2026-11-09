@@ -3803,7 +3803,8 @@
 
     if-eq v1, v13, :cond_8
 
-    if-ne v1, v3, :cond_9
+    # MOD: 顶栏全页面可用,非FEED/LIVE页同样允许Tab行渲染(v20判定交给p1开关与抽屉状态)
+    if-ne v1, v3, :cond_8
 
     :cond_8
     if-eqz v7, :cond_9
