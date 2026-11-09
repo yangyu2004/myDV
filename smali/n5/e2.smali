@@ -10223,7 +10223,7 @@
 
     .line 372
     .line 373
-    const-wide v13, -0x1    # (MOD: 聚焦边框色改纯白,原主题暗色与背景难辨)
+    sget-wide v13, La2/y;->d:J    # (MOD: 聚焦边框色改纯白;裸-0x1的Color long低位色彩空间ID=63越界,聚焦绘制AIOOBE崩溃,改读调色板白)
 
     .line 374
     .line 375

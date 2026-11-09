@@ -2899,7 +2899,7 @@
 
     if-ltz v13, :mod_border_skip
 
-    const-wide v3, -0x1
+    sget-wide v3, La2/y;->d:J    # (MOD修正: 裸-0x1色彩空间ID越界会崩,改读调色板纯白a2/y.d)
 
     :mod_border_skip
     invoke-static {v6}, Ll0/e;->a(F)Ll0/d;
