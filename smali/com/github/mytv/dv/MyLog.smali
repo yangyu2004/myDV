@@ -930,13 +930,9 @@
 
     invoke-direct {p0}, Ljava/lang/StringBuilder;-><init>()V
 
-    const-string v2, "Successfully injected ttwid into cookie: "
+    const-string v2, "Successfully injected ttwid into cookie"
 
     invoke-virtual {p0, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    invoke-virtual {p0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     move-result-object p0
 
@@ -1160,13 +1156,9 @@
 
     invoke-direct {v3}, Ljava/lang/StringBuilder;-><init>()V
 
-    const-string v4, "fetchTtwidDirect success: "
+    const-string v4, "fetchTtwidDirect success"
 
     invoke-virtual {v3, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v3
-
-    invoke-virtual {v3, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     move-result-object v3
 
@@ -1423,38 +1415,6 @@
     return-object v2
 .end method
 
-.method public static logCookie(Ljava/lang/String;)V
-    .locals 1
-
-    .line 42
-    :try_start_0
-    const-string v0, "myDV_COOKIE"
-
-    if-eqz p0, :cond_0
-
-    goto :goto_0
-
-    :cond_0
-    const-string p0, "null"
-
-    :goto_0
-    invoke-static {v0, p0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
-    :try_end_0
-    .catchall {:try_start_0 .. :try_end_0} :catchall_0
-
-    goto :goto_1
-
-    .line 43
-    :catchall_0
-    move-exception p0
-
-    :goto_1
-    nop
-
-    .line 44
-    return-void
-.end method
-
 .method public static logError(Ljava/lang/String;Ljava/lang/Object;)V
     .locals 2
 
@@ -1504,95 +1464,15 @@
 .method public static logHttp(ILjava/lang/String;Ljava/lang/String;Lokhttp3/Response;)V
     .locals 2
 
-    .line 24
-    :try_start_0
+    # Keep status diagnostics without URLs, headers or response bodies containing credentials.
     new-instance v0, Ljava/lang/StringBuilder;
-
     invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
-
-    .line 25
-    const-string v1, "HTTP "
-
+    const-string v1, "HTTP status: "
     invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    const-string v1, " URL: "
-
-    invoke-virtual {p0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    invoke-virtual {p0, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 26
-    if-eqz p3, :cond_0
-
-    invoke-virtual {p3}, Lokhttp3/Response;->headers()Lokhttp3/Headers;
-
-    move-result-object p0
-
-    if-eqz p0, :cond_0
-
-    .line 27
-    const-string p0, " HEADERS: "
-
-    invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    invoke-virtual {p3}, Lokhttp3/Response;->headers()Lokhttp3/Headers;
-
-    move-result-object p1
-
-    invoke-virtual {p1}, Lokhttp3/Headers;->toString()Ljava/lang/String;
-
-    move-result-object p1
-
-    invoke-virtual {p0, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 29
-    :cond_0
-    const-string p0, " BODY: "
-
-    invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    if-eqz p2, :cond_1
-
-    goto :goto_0
-
-    :cond_1
-    const-string p2, ""
-
-    :goto_0
-    invoke-virtual {p0, p2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 30
-    const-string p0, "myDV_HTTP"
-
+    invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
     invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object p1
-
-    invoke-static {p0, p1}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
-    :try_end_0
-    .catchall {:try_start_0 .. :try_end_0} :catchall_0
-
-    goto :goto_1
-
-    .line 31
-    :catchall_0
-    move-exception p0
-
-    :goto_1
-    nop
-
-    .line 32
+    move-result-object v0
+    const-string v1, "myDV_HTTP"
+    invoke-static {v1, v0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
     return-void
 .end method

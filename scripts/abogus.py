@@ -270,9 +270,10 @@ class ABogus:
 
         return ''.join(cipher)
 
-    def generate_a_bogus(self, url_params: dict | str) -> str:
+    def generate_a_bogus(self, url_params: dict | str, method: str = "GET") -> str:
         string_1 = self.generate_string_1()
-        string_2 = self.generate_string_2(urlencode(url_params))
+        query = url_params if isinstance(url_params, str) else urlencode(url_params)
+        string_2 = self.generate_string_2(query, method.upper())
         string = string_1 + string_2
         return self.generate_result(string, "s4")
 

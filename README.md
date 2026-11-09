@@ -13,7 +13,7 @@
 
 ### 1. 抽屉导航按键彻底拦截（解决快进/快退冲突）
 - **痛点**：原版按菜单键唤出顶部抽屉后，按左右键切换 Tab 时会透传给底层的短视频播放器，导致视频疯狂快进/快退。
-- **改进**：重构底层 Activity `dispatchKeyEvent` 事件分发层。在抽屉展开时，`DPAD_LEFT` (21) 与 `DPAD_RIGHT` (22) 专职用于切换抽屉 Tab，并直接消费返回 `true`，**彻底杜绝事件透传至底层播放器**；按 `DOWN` (20)、`CENTER` (23) 或 `ENTER` (66) 确认选择并收回抽屉；按 `BACK` 仅关闭抽屉，交互逻辑符合大屏直觉。
+- **改进**：在 Compose 界面的按键回调与抽屉状态处理中拦截事件（相关代码位于 `smali/n5/`；返回键处理见 `n5/m.smali`）。在抽屉展开时，`DPAD_LEFT` (21) 与 `DPAD_RIGHT` (22) 专职用于切换抽屉 Tab，并直接消费返回 `true`，**彻底杜绝事件透传至底层播放器**；按 `DOWN` (20)、`CENTER` (23) 或 `ENTER` (66) 确认选择并收回抽屉；按 `BACK` 仅关闭抽屉，交互逻辑符合大屏直觉。
 
 ### 2. 视频无缝预加载即切即播（消除黑屏缓冲）
 - **痛点**：每次切视频都要等待短暂加载，体验卡顿。
@@ -33,7 +33,7 @@
 - **改进**：电视与投影仪场景下粉丝列表完全无实际价值，将原位置彻底移除，由“收藏”原位替换，界面整洁聚焦。
 
 ### 6. 防降级覆盖升级
-- **改进**：二进制补丁 Manifest `versionCode` 100 → 135，支持在电视设备上直接平滑覆盖安装，无需卸载原有应用。
+- **改进**：二进制补丁 Manifest `versionCode` 100 → 135，同包名、同签名且版本号符合系统要求时可覆盖安装；更换签名的旧版迁移方式见下方说明。
 
 ---
 
@@ -61,7 +61,7 @@
 
 ### 环境依赖
 - **Java Runtime**：JDK 17 或以上
-- **Android SDK Build-Tools**（可选，脚本会自动检测 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 及常见路径中的 `zipalign` 与 `apksigner`）
+- **Android SDK Build-Tools**（必需；脚本会自动检测 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 及常见路径中的 `zipalign` 与 `apksigner`，缺失时构建失败）
 - **Python 3**（用于构建 Manifest 补丁）
 
 ### 构建前置
@@ -82,7 +82,14 @@ cd myDV
 # 执行一键构建脚本（自动汇编 DEX、注入基础包、对齐并签名）
 ./scripts/build.sh
 ```
-构建产物将输出至：`dist/myDV-v1.0.5-mod2.apk`。
+签名验证通过后，构建产物将输出至：`dist/myDV-v1.0.5-mod2.apk`；签名或验证失败不会覆盖上一次的产物。
+
+### 离线回归测试
+Python 3.10+ 环境需安装 `requests` 和 `gmssl`（API 脚本依赖）。以下测试使用合成数据和模拟请求，不访问抖音、不读取真实签名密钥：
+```bash
+python3 -m unittest discover -s tests -v
+```
+这些测试不替代电视实机验收。
 
 ---
 

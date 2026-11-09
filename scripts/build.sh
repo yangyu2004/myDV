@@ -45,6 +45,15 @@ if [ -z "$APKSIGNER" ] || [ ! -f "$APKSIGNER" ]; then
     APKSIGNER=$(command -v apksigner || true)
 fi
 
+if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+    echo "Error: executable apksigner not found. Install Android SDK Build-Tools or set ANDROID_SDK_ROOT."
+    exit 1
+fi
+if [ -z "$ZIPALIGN" ] || [ ! -x "$ZIPALIGN" ]; then
+    echo "Error: executable zipalign not found. Install Android SDK Build-Tools or set ANDROID_SDK_ROOT."
+    exit 1
+fi
+
 # 3. 准备 apktool
 APKTOOL_JAR="/tmp/apktool.jar"
 if [ ! -f "$APKTOOL_JAR" ]; then
@@ -115,15 +124,10 @@ else
     exit 1
 fi
 
-if [ -n "$ZIPALIGN" ] && [ -x "$ZIPALIGN" ]; then
-    "$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$OUTPUT_APK"
-else
-    cp "$BUILD_DIR/unaligned.apk" "$OUTPUT_APK"
-fi
-
-if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-    "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --ks-key-alias mydv "$OUTPUT_APK"
-    "$APKSIGNER" verify -v "$OUTPUT_APK"
-fi
+SIGNED_APK="$BUILD_DIR/signed.apk"
+"$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$SIGNED_APK"
+MYDV_SIGNING_PASSWORD="$KS_PASS" "$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass env:MYDV_SIGNING_PASSWORD --ks-key-alias mydv "$SIGNED_APK"
+"$APKSIGNER" verify -v "$SIGNED_APK"
+mv -f "$SIGNED_APK" "$OUTPUT_APK"
 
 echo "=== Build Complete! Output: $OUTPUT_APK ==="

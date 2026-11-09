@@ -2938,8 +2938,6 @@
     .line 55
     invoke-virtual {p1, p2, p0}, Lokhttp3/Request$Builder;->header(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/Request$Builder;
 
-    invoke-static {p0}, Lcom/github/mytv/dv/MyLog;->logCookie(Ljava/lang/String;)V
-
     const-string p0, "x-tt-argus"
 
     const-string p2, "1"
