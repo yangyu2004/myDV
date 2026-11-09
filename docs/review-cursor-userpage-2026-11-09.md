@@ -77,3 +77,21 @@ n5/b (个人中心页骨架, 14957行)
 
 **验证待办**(装机后):收藏列表聚焦卡片应有明显放大+白粗边;五个子页、
 搜索页网格同验;设置页开关卡缩放变大属预期。
+
+## 第四轮:本机模拟器验证(2026-11-09,AVD mydv_tv android-tv 34 arm64)
+
+d879d9a1 构建装模拟器全流程导航(截图 /tmp/mydv_emu/01-39),PID 全程存活零崩溃:
+
+- ✅ 设置页左菜单聚焦项"明显变大"+边框(36_settings2,MCP 视觉独立确认)
+- ✅ 设置页右面板画质卡"自动"聚焦:明显比未聚焦卡高/大、文字更大(37_quality_focus)
+- ✅ 预加载设置页正常渲染:1/3/5 条,当前选中"3条"(与装机 preloadNext count=3 一致,39_preload_page)
+- ✅ 7a2ac91 顶栏全页面化:用户页 MENU 也弹顶栏,焦点落当前 Tab(35_menu_profile)
+- ✅ 用户页骨架可达:作品/喜欢/收藏/关注/历史 子标签行,未登录空内容(33_settings)
+- ❌ 搜索(2483 请先登录)/直播(匿名空态)/收藏网格:登录墙,留真机验证
+
+**导航坑(复用)**:顶栏 5 秒自动收起(q5/j delay(5000) 原版设计),MENU 后
+按键序列必须 <5s;MENU 在非 FEED 页焦点落**当前 Tab** 的 pill,RIGHT 计数以
+截图确认为准;Compose 语义树不导出,uiautomator 看不到 focusable,只能视觉验。
+
+模拟器启动(后台无窗,验证完即停):
+`~/Library/Android/sdk/emulator/emulator -avd mydv_tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect`
