@@ -698,23 +698,144 @@
 .method public final draw(Lc2/c;)V
     .locals 14
 
-    .line 1
     move-object v1, p1
 
-    .line 2
     check-cast v1, Ls2/h0;
 
-    .line 3
-    .line 4
     iget-object v0, v1, Ls2/h0;->e:Lc2/b;
 
-    .line 5
-    .line 6
+    iget-object v2, p0, La1/a;->j:La1/k;
+
+    if-eqz v2, :cond_normal
+
+    iget-object v3, v2, La1/k;->c:Ljava/lang/Object;
+
+    if-nez v3, :cond_check_alpha
+
+    goto :cond_normal
+
+:cond_check_alpha
+    check-cast v3, Lw/c;
+
+    invoke-virtual {v3}, Lw/c;->d()Ljava/lang/Object;
+
+    move-result-object v3
+
+    check-cast v3, Ljava/lang/Number;
+
+    invoke-virtual {v3}, Ljava/lang/Number;->floatValue()F
+
+    move-result v3
+
+    const v4, 0x3d4ccccd    # 0.05f
+
+    cmpl-float v3, v3, v4
+
+    if-lez v3, :cond_normal
+
+    iget-object v13, v0, Lc2/b;->f:Landroidx/recyclerview/widget/c;
+
+    invoke-virtual {v13}, Landroidx/recyclerview/widget/c;->w()La2/w;
+
+    move-result-object v12
+
+    invoke-virtual {v13}, Landroidx/recyclerview/widget/c;->G()J
+
+    move-result-wide v2
+
+    const/16 v4, 0x20
+
+    ushr-long v5, v2, v4
+
+    long-to-int v4, v5
+
+    invoke-static {v4}, Ljava/lang/Float;->intBitsToFloat(I)F
+
+    move-result v4
+
+    long-to-int v2, v2
+
+    invoke-static {v2}, Ljava/lang/Float;->intBitsToFloat(I)F
+
+    move-result v2
+
+    const/4 v3, 0x0
+
+    cmpl-float v5, v4, v3
+
+    if-lez v5, :cond_foc_unscaled
+
+    cmpl-float v3, v2, v3
+
+    if-gtz v3, :cond_foc_scale
+
+:cond_foc_unscaled
     invoke-virtual {v1}, Ls2/h0;->b()V
 
-    .line 7
-    .line 8
-    .line 9
+    goto :cond_foc_border
+
+:cond_foc_scale
+    const/high16 v3, 0x3f000000    # 0.5f
+
+    mul-float/2addr v4, v3
+
+    mul-float/2addr v2, v3
+
+    invoke-interface {v12}, La2/w;->g()V
+
+    invoke-interface {v12, v4, v2}, La2/w;->o(FF)V
+
+    const v3, 0x3f8ccccd    # 1.10f
+
+    invoke-interface {v12, v3, v3}, La2/w;->b(FF)V
+
+    neg-float v4, v4
+
+    neg-float v2, v2
+
+    invoke-interface {v12, v4, v2}, La2/w;->o(FF)V
+
+    invoke-virtual {v1}, Ls2/h0;->b()V
+
+:cond_foc_border
+    new-instance v6, Lc2/i;
+
+    const/high16 v7, 0x41200000    # 10.0f
+
+    const/4 v8, 0x0
+
+    const/4 v9, 0x0
+
+    const/4 v10, 0x0
+
+    const/16 v11, 0x1e
+
+    invoke-direct/range {v6 .. v11}, Lc2/i;-><init>(FFIII)V
+
+    move-object v10, v6
+
+    const/4 v11, 0x6
+
+    const-wide v8, 0x4140000041400000L
+
+    const-wide/16 v6, 0x0
+
+    const-wide/16 v4, 0x0
+
+    sget-wide v2, La2/y;->d:J
+
+    invoke-static/range {v1 .. v11}, La2/s0;->r(Lc2/e;JJJJLc2/i;I)V
+
+    if-eqz v12, :cond_ret_foc
+
+    invoke-interface {v12}, La2/w;->p()V
+
+:cond_ret_foc
+    return-void
+
+:cond_normal
+    invoke-virtual {v1}, Ls2/h0;->b()V
+
     iget-object v2, p0, La1/a;->j:La1/k;
 
     .line 10
