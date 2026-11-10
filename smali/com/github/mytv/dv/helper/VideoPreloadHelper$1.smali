@@ -68,51 +68,12 @@
 
     move-result v2
 
-    const/4 v3, 0x0
-
-    const/16 v4, 0x3c
 
     if-eqz v2, :cond_1
 
     .line 92
-    new-instance v1, Ljava/lang/StringBuilder;
-
-    invoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v2, "Already cached: "
-
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    iget-object v2, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    invoke-virtual {v2}, Ljava/lang/String;->length()I
-
-    move-result v2
-
-    if-le v2, v4, :cond_0
-
-    iget-object v2, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    invoke-virtual {v2, v3, v4}, Ljava/lang/String;->substring(II)Ljava/lang/String;
-
-    move-result-object v2
-
-    goto :goto_0
-
-    :cond_0
-    iget-object v2, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    :goto_0
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v1
-
+    # MOD: 日志不再输出视频地址
+    const-string v1, "Already cached"
     invoke-static {v0, v1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
@@ -132,44 +93,8 @@
     .line 95
     :cond_1
     :try_start_1
-    new-instance v2, Ljava/lang/StringBuilder;
-
-    invoke-direct {v2}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v5, "Preload START: "
-
-    invoke-virtual {v2, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v2
-
-    iget-object v5, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    invoke-virtual {v5}, Ljava/lang/String;->length()I
-
-    move-result v5
-
-    if-le v5, v4, :cond_2
-
-    iget-object v5, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    invoke-virtual {v5, v3, v4}, Ljava/lang/String;->substring(II)Ljava/lang/String;
-
-    move-result-object v5
-
-    goto :goto_1
-
-    :cond_2
-    iget-object v5, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    :goto_1
-    invoke-virtual {v2, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v2
-
-    invoke-virtual {v2}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v2
-
+    # MOD: 日志不再输出视频地址
+    const-string v2, "Preload START"
     invoke-static {v0, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     .line 96
@@ -221,44 +146,8 @@
     invoke-virtual {v5}, Landroidx/media3/datasource/cache/CacheWriter;->cache()V
 
     .line 104
-    new-instance v1, Ljava/lang/StringBuilder;
-
-    invoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v2, "Preload SUCCESS: "
-
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    iget-object v2, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    invoke-virtual {v2}, Ljava/lang/String;->length()I
-
-    move-result v2
-
-    if-le v2, v4, :cond_3
-
-    iget-object v2, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    invoke-virtual {v2, v3, v4}, Ljava/lang/String;->substring(II)Ljava/lang/String;
-
-    move-result-object v2
-
-    goto :goto_2
-
-    :cond_3
-    iget-object v2, p0, Lcom/github/mytv/dv/helper/VideoPreloadHelper$1;->val$url:Ljava/lang/String;
-
-    :goto_2
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v1
-
+    # MOD: 日志不再输出视频地址
+    const-string v1, "Preload SUCCESS"
     invoke-static {v0, v1}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_1
     .catchall {:try_start_1 .. :try_end_1} :catchall_0
@@ -281,7 +170,12 @@
 
     move-result-object v2
 
-    invoke-virtual {v1}, Ljava/lang/Throwable;->getMessage()Ljava/lang/String;
+    invoke-virtual {v1}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+
+    move-result-object v1
+
+    # MOD: 只记录异常类型,HTTP 异常消息可能含视频地址
+    invoke-virtual {v1}, Ljava/lang/Class;->getSimpleName()Ljava/lang/String;
 
     move-result-object v1
 

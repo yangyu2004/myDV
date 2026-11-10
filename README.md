@@ -33,7 +33,7 @@
 - **改进**：电视与投影仪场景下粉丝列表完全无实际价值，将原位置彻底移除，由“收藏”原位替换，界面整洁聚焦。
 
 ### 6. 防降级覆盖升级
-- **改进**：二进制补丁 Manifest `versionCode` 100 → 135，同包名、同签名且版本号符合系统要求时可覆盖安装；更换签名的旧版迁移方式见下方说明。
+- **改进**：二进制补丁 Manifest `versionCode` 100 → 210、`versionName` → 2.1（版本号统一在 `scripts/build.sh` 顶部配置），同包名、同签名且版本号符合系统要求时可覆盖安装；更换签名的旧版迁移方式见下方说明。
 
 ---
 
@@ -41,7 +41,7 @@
 
 已编译且签名的稳定 APK 可直接在 Releases 中下载：
 
-👉 **[前往 Releases 下载最新 APK (`myDV-v1.0.5-mod2.apk`)](https://github.com/yangyu2004/myDV/releases)**
+👉 **[前往 Releases 下载最新 APK (`myDV-v2.1.apk`)](https://github.com/yangyu2004/myDV/releases)**
 
 > ⚠️ **旧版（v1.0.5-mod 及更早）升级注意**：v1.0.5-mod2 起更换了全新签名密钥，无法直接覆盖安装，请先卸载旧版再安装（登录态会丢失，需重新登录）。
 
@@ -50,7 +50,7 @@
 2. **ADB 远程安装**：
    ```bash
    adb connect <电视IP>:5555
-   adb install -r myDV-v1.0.5-mod2.apk
+   adb install -r myDV-v2.1.apk
    ```
 
 ---
@@ -82,7 +82,7 @@ cd myDV
 # 执行一键构建脚本（自动汇编 DEX、注入基础包、对齐并签名）
 ./scripts/build.sh
 ```
-签名验证通过后，构建产物将输出至：`dist/myDV-v1.0.5-mod2.apk`；签名或验证失败不会覆盖上一次的产物。
+签名验证通过后，构建产物将输出至：`dist/myDV-v2.1.apk`；签名或验证失败不会覆盖上一次的产物。
 
 ### 离线回归测试
 Python 3.10+ 环境需安装 `requests` 和 `gmssl`（API 脚本依赖）。以下测试使用合成数据和模拟请求，不访问抖音、不读取真实签名密钥：

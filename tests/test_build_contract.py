@@ -46,7 +46,7 @@ class BuildContractTests(unittest.TestCase):
         (self.root / 'build').mkdir()
         (self.root / 'dist').mkdir()
         (self.root / 'build/unaligned.apk').write_bytes(b'new-unsigned-fixture')
-        output = self.root / 'dist/myDV-v1.0.5-mod2.apk'
+        output = self.root / 'dist/myDV-v2.1.apk'
         output.write_bytes(b'previous-release')
         # Run the actual publication stage; no real signing keys are read.
         source = (self.root / 'scripts/build.sh').read_text()

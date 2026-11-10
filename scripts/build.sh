@@ -2,7 +2,10 @@
 set -e
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-echo "=== Building myDV v1.0.5 二开定制版 ==="
+# 发布版本:versionCode 必须大于已发布包的 135,否则无法覆盖安装
+VERSION_CODE=210
+VERSION_NAME="2.1"
+echo "=== Building myDV v${VERSION_NAME} (基于 v1.0.5 经典版二开) ==="
 echo "Project root: $DIR"
 
 # 1. 查找 Java 环境
@@ -78,18 +81,28 @@ if [ ! -f "$DIR/base/base.apk" ]; then
 fi
 cp "$DIR/base/base.apk" "$BUILD_DIR/unaligned.apk"
 
-# 从 compiled.apk 获取 Manifest 并补丁 versionCode 为 135 (0x87)，确保顺利覆盖安装
+# 从 compiled.apk 获取 Manifest,补丁 versionCode/versionName;找不到原值即失败,不静默跳过
 python3 -c "
-import zipfile, io
+import zipfile, io, struct, sys
 with open('$BUILD_DIR/unaligned.apk', 'rb') as f:
     data = f.read()
 zf_in = zipfile.ZipFile(io.BytesIO(data), 'r')
 
 zf_compiled = zipfile.ZipFile('$BUILD_DIR/compiled.apk', 'r')
 manifest_data = bytearray(zf_compiled.read('AndroidManifest.xml'))
-pos = manifest_data.find(b'\x08\x00\x00\x10\x64\x00\x00\x00')
-if pos != -1:
-    manifest_data[pos+4] = 0x87
+code_pat = b'\x08\x00\x00\x10' + struct.pack('<I', 100)
+if manifest_data.count(code_pat) != 1:
+    sys.exit('Error: Manifest 中未唯一找到 versionCode=100')
+pos = manifest_data.find(code_pat)
+manifest_data[pos+4:pos+8] = struct.pack('<I', $VERSION_CODE)
+old_name, new_name = '1.0.5-mod2', '$VERSION_NAME'
+if len(new_name) > len(old_name):
+    sys.exit('Error: versionName 不能超过 %d 个字符' % len(old_name))
+name_pat = struct.pack('<H', len(old_name)) + old_name.encode('utf-16-le') + b'\x00\x00'
+if manifest_data.count(name_pat) != 1:
+    sys.exit('Error: Manifest 中未唯一找到 versionName=' + old_name)
+pos = manifest_data.find(name_pat)
+manifest_data[pos:pos+len(name_pat)] = (struct.pack('<H', len(new_name)) + new_name.encode('utf-16-le')).ljust(len(name_pat), b'\x00')
 
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, 'w') as zf_out:
@@ -106,7 +119,7 @@ with open('$BUILD_DIR/unaligned.apk', 'wb') as f:
 "
 
 echo "-> Aligning and signing APK..."
-OUTPUT_APK="$DIST_DIR/myDV-v1.0.5-mod2.apk"
+OUTPUT_APK="$DIST_DIR/myDV-v${VERSION_NAME}.apk"
 
 # 签名密钥不入库：优先环境变量 MYDV_KEYSTORE / MYDV_KS_PASS，否则用默认路径
 KEYSTORE="${MYDV_KEYSTORE:-$HOME/.mydv-signing/mydv-release-v2.jks}"

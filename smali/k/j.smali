@@ -1394,22 +1394,6 @@
 .method public final dispatchKeyEvent(Landroid/view/KeyEvent;)Z
     .locals 5
 
-    new-instance v0, Ljava/lang/StringBuilder;
-    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
-    const-string v1, "keyCode="
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
-    move-result v1
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-    const-string v1, ", action="
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I
-    move-result v1
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-    move-result-object v0
-    const-string v1, "KeyDispatch"
-    invoke-static {v1, v0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
     move-result v0
@@ -1423,10 +1407,7 @@
     if-nez v0, :cond_menu_consumed
 
     sget-object v0, Lcom/github/mytv/dv/MainActivity;->F:Lq5/g;
-    const-string v1, "KeyDispatch"
     if-nez v0, :cond_f_not_null
-    const-string v2, "MENU pressed but MainActivity.F is null!"
-    invoke-static {v1, v2}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
     goto :cond_menu_consumed
 
 :cond_f_not_null
@@ -1444,9 +1425,6 @@
     goto :cond_menu_open
 
 :cond_menu_close
-    const-string v1, "KeyDispatch"
-    const-string v2, "Closing drawer via MENU"
-    invoke-static {v1, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     iget-object v0, v0, Lq5/h;->e:Li7/g0;
     sget-object v1, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
     const/4 v2, 0x0
@@ -1454,9 +1432,6 @@
     goto :cond_menu_consumed
 
 :cond_menu_open
-    const-string v1, "KeyDispatch"
-    const-string v2, "Opening drawer via MENU f()"
-    invoke-static {v1, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     invoke-virtual {v0}, Lq5/h;->f()V
 
 :cond_menu_consumed
@@ -1482,9 +1457,6 @@
     goto :cond_orig
 
 :cond_drawer_open
-    const-string v3, "KeyDispatch"
-    const-string v4, "Drawer is open! Handling key in drawer"
-    invoke-static {v3, v4}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     # 抽屉处于打开状态，检查是否是方向键或确定键
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I
@@ -1505,9 +1477,6 @@
     const/16 v3, 0x15
     if-ne v0, v3, :cond_drawer_right
     if-nez v2, :cond_drawer_consumed
-    const-string v0, "KeyDispatch"
-    const-string v2, "Drawer LEFT pressed, navigating tab"
-    invoke-static {v0, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     iget-object v0, v1, Lq5/h;->b:Li7/g0;
     invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
     move-result-object v0
@@ -1527,9 +1496,6 @@
     const/16 v3, 0x16
     if-ne v0, v3, :cond_drawer_select
     if-nez v2, :cond_drawer_consumed
-    const-string v0, "KeyDispatch"
-    const-string v2, "Drawer RIGHT pressed, navigating tab"
-    invoke-static {v0, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     iget-object v0, v1, Lq5/h;->b:Li7/g0;
     invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
     move-result-object v0

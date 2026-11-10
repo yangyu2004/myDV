@@ -12,7 +12,7 @@ shot() { $ADB -s emulator-5554 exec-out screencap -p > "$OUT/$1.png" 2>/dev/null
 key() { $ADB -s emulator-5554 shell input keyevent "$1"; sleep "${2:-1.2}"; }
 
 echo "== 安装 APK =="
-$ADB -s emulator-5554 install -r "$DIR/dist/myDV-v1.0.5-mod2.apk" || exit 1
+$ADB -s emulator-5554 install -r "$DIR/dist/myDV-v2.1.apk" || exit 1
 
 echo "== 启动 =="
 $ADB -s emulator-5554 shell am start -n com.github.mytv.dv/.MainActivity

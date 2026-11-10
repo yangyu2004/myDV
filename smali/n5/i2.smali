@@ -2887,11 +2887,6 @@
     .line 1358
     :goto_15
 
-    # MOD-TRACE: 标记 e=1 视频卡片分支被使用(装机后 logcat -s CardTrace 判定收藏列表走 e=1/e=2)
-    const-string v13, "CardTrace"
-
-    invoke-static {v13, v13}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
-
     # MOD: 聚焦(边框宽>=2dp即聚焦态)时边框覆盖为亮白,与其他页面光标对比明显
     const v13, 0x40200000    # 2.0f
 
