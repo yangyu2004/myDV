@@ -34,7 +34,7 @@
 
 ## 三点五、codex 静态分析结论（已验收，2026-11-10 00:40）
 
-> codex 派单（只读）产出，总管已核验插入点原文。原始过程日志：`~/.zongguan/logs/20261110-003057-81082-codex.log`
+> codex 派单（只读）产出，总管已核验插入点原文。原始过程日志：`<本机分析日志，未入库>`
 
 1. **「喜欢/收藏」与「作品」共用 b1/e e=7 分支**（smali/b1/e.smali:1473-2836）——与实机探针吻合（切入「喜欢」时 BJENT/BENT 输出，Z0D×0 不矛盾：b.j 有 z0 分发器之外的直接调用路径）。
 2. **「变暗」效果根因 = Material Ripple 聚焦态**：`smali/a1/b.smali:104-112` toString 实证 `RippleAlpha(draggedAlpha=0.16, focusedAlpha=0.1, hoveredAlpha=0.08, pressedAlpha=0.1)`——用户看到的变暗就是 focusedAlpha=0.1 的 ripple，确实弱。
@@ -47,12 +47,12 @@
 2. 移植 e2.i 焦点模式（scale≈1.12 + 白粗边框 6dp）到目标列表 item；若作品 grid 也要修，可能还得补 focusable。
 3. 清理全部探针（`git diff` 可查，tag 名清单：BENT/BIENT/BJENT/E2CENT/E2LENT/E2MENT/Z0D/E2P×8/E2KENT/E2F/I2F/I2D/I2DF/17个z2霰弹/CardTrace/D0TAB/KFEED/VGATE/D4PLR/M2SET）。
 4. 杀掉 nohup logcat（**pid 79217**，写 /tmp/mydv_probe_nav2.log）。
-5. 构建 V2.0 → 装机像素验证 → versionName 升级 → commit（结尾加 `Co-Authored-By: Claude Code <noreply@anthropic.com>`）→ tag v2.0 + push → APK 备份 `~/Downloads/MYDV_backup/`。
+5. 构建 V2.0 → 装机像素验证 → versionName 升级 → commit（结尾加 `Co-Authored-By: Claude Code <noreply@anthropic.com>`）→ tag v2.0 + push → APK 备份 `<本地备份目录>/`。
 6. 待用户拍板（勿自作主张）：①GitHub Release v1.0.5-mod2 换新 APK；②历史 Cookie filter-repo 强推。
 
 ## 五、红线
 
-- 密码/key/客户真名不进任何简报；旧签名密钥+历史 Cookie 备份 `~/Downloads/MYDV_backup/myDV_pre-cleanup_2026-11-09/` 勿外传。
+- 密码/key/客户真名不进任何简报；旧签名密钥+历史 Cookie 备份 `<本地归档备份目录>/` 勿外传。
 - 对外发布（GitHub Release/强推）必须先问用户。
 - smali 插桩规矩：插在方法入口无条件位置、用死寄存器、const-string 只能 v0-v15、return-object 用于引用、别按类名猜归属。
 
