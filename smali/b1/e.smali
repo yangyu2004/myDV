@@ -4,6 +4,13 @@
 
 # interfaces
 .implements Lu6/q;
+.implements Lu6/l;
+
+
+# static fields
+.field private static zIndexZero:Lu6/q;
+
+.field private static zIndexOne:Lu6/q;
 
 
 # instance fields
@@ -68,6 +75,24 @@
     .line 2
     .line 3
     iget v1, v0, Lb1/e;->e:I
+
+    const/16 v2, 0x63
+
+    if-ne v1, v2, :cond_not_zindex
+
+    move-object/from16 v2, p1
+
+    move-object/from16 v3, p2
+
+    move-object/from16 v4, p3
+
+    invoke-static {v0, v2, v3, v4}, Lb1/e;->measureZIndex(Lb1/e;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lq2/u0;
+
+    move-result-object v0
+
+    return-object v0
+
+    :cond_not_zindex
 
     .line 4
     .line 5
@@ -2129,6 +2154,10 @@
     .line 1013
     sget-object v9, Le0/k1;->a:Le0/b0;
 
+    invoke-static {v9, v3}, Lb1/e;->attachRowFocusZIndex(Lt1/p;Lf1/u;)Lt1/p;
+
+    move-result-object v9
+
     .line 1014
     .line 1015
     invoke-static {v4}, Le0/f;->g(F)Le0/d;
@@ -2502,6 +2531,12 @@
     .line 1200
     .line 1201
     .line 1202
+    move-result-object v9
+
+    move-object/from16 v15, v20
+
+    invoke-static {v9, v15, v3}, Lb1/e;->attachCardFocus(Lt1/p;La2/y0;Lf1/u;)Lt1/p;
+
     move-result-object v9
 
     .line 1203
@@ -4484,4 +4519,355 @@
         :pswitch_1
         :pswitch_0
     .end packed-switch
+.end method
+
+.method private static measureZIndex(Lb1/e;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lq2/u0;
+    .locals 5
+
+    check-cast p1, Lq2/v0;
+
+    check-cast p2, Lq2/s0;
+
+    check-cast p3, Lp3/a;
+
+    iget-wide v0, p3, Lp3/a;->a:J
+
+    invoke-interface {p2, v0, v1}, Lq2/s0;->D(J)Lq2/h1;
+
+    move-result-object v0
+
+    iget v1, v0, Lq2/h1;->e:I
+
+    iget v2, v0, Lq2/h1;->f:I
+
+    sget-object v3, Lg6/q;->e:Lg6/q;
+
+    new-instance v4, Lb1/e;
+
+    iget-object p0, p0, Lb1/e;->f:Ljava/lang/Object;
+
+    const/16 p2, 0x64
+
+    invoke-direct {v4, p2, v0, p0}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+
+    invoke-interface {p1, v1, v2, v3, v4}, Lq2/v0;->j(IILjava/util/Map;Lu6/l;)Lq2/u0;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public static zIndex(Lt1/p;F)Lt1/p;
+    .locals 4
+
+    const/4 v0, 0x0
+
+    cmpl-float v0, p1, v0
+
+    if-nez v0, :cond_check_one
+
+    sget-object v0, Lb1/e;->zIndexZero:Lu6/q;
+
+    if-nez v0, :cond_apply
+
+    new-instance v0, Lb1/e;
+
+    invoke-static {p1}, Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;
+
+    move-result-object v1
+
+    const/16 v2, 0x63
+
+    const/4 v3, 0x0
+
+    invoke-direct {v0, v2, v1, v3}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+
+    sput-object v0, Lb1/e;->zIndexZero:Lu6/q;
+
+    goto :cond_apply
+
+    :cond_check_one
+    const/high16 v0, 0x3f800000    # 1.0f
+
+    cmpl-float v0, p1, v0
+
+    if-nez v0, :cond_uncached
+
+    sget-object v0, Lb1/e;->zIndexOne:Lu6/q;
+
+    if-nez v0, :cond_apply
+
+    new-instance v0, Lb1/e;
+
+    invoke-static {p1}, Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;
+
+    move-result-object v1
+
+    const/16 v2, 0x63
+
+    const/4 v3, 0x0
+
+    invoke-direct {v0, v2, v1, v3}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+
+    sput-object v0, Lb1/e;->zIndexOne:Lu6/q;
+
+    goto :cond_apply
+
+    :cond_uncached
+    new-instance v0, Lb1/e;
+
+    invoke-static {p1}, Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;
+
+    move-result-object v1
+
+    const/16 v2, 0x63
+
+    const/4 v3, 0x0
+
+    invoke-direct {v0, v2, v1, v3}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+
+    :cond_apply
+    invoke-static {p0, v0}, Lq2/a0;->k(Lt1/p;Lu6/q;)Lt1/p;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method private static attachRowFocusZIndex(Lt1/p;Lf1/u;)Lt1/p;
+    .locals 4
+
+    const v0, 0x2191aa01
+
+    invoke-virtual {p1, v0}, Lf1/u;->b0(I)V
+
+    invoke-virtual {p1}, Lf1/u;->Q()Ljava/lang/Object;
+
+    move-result-object v0
+
+    sget-object v1, Lf1/o;->a:Lf1/h;
+
+    if-ne v0, v1, :cond_state_ok
+
+    sget-object v0, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
+
+    invoke-static {v0}, Lf1/v;->z(Ljava/lang/Object;)Lf1/o1;
+
+    move-result-object v0
+
+    invoke-virtual {p1, v0}, Lf1/u;->k0(Ljava/lang/Object;)V
+
+    :cond_state_ok
+    check-cast v0, Lf1/f1;
+
+    invoke-interface {v0}, Lf1/a3;->getValue()Ljava/lang/Object;
+
+    move-result-object v2
+
+    check-cast v2, Ljava/lang/Boolean;
+
+    invoke-virtual {v2}, Ljava/lang/Boolean;->booleanValue()Z
+
+    move-result v2
+
+    if-eqz v2, :cond_row_unfocused
+
+    const/high16 v2, 0x3f800000    # 1.0f
+
+    goto :goto_row_z
+
+    :cond_row_unfocused
+    const/4 v2, 0x0
+
+    :goto_row_z
+    invoke-static {p0, v2}, Lb1/e;->zIndex(Lt1/p;F)Lt1/p;
+
+    move-result-object p0
+
+    invoke-virtual {p1}, Lf1/u;->Q()Ljava/lang/Object;
+
+    move-result-object v2
+
+    if-ne v2, v1, :cond_cb_ok
+
+    new-instance v2, Lb1/e;
+
+    const/16 v1, 0x61
+
+    const/4 v3, 0x0
+
+    invoke-direct {v2, v1, v0, v3}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+
+    invoke-virtual {p1, v2}, Lf1/u;->k0(Ljava/lang/Object;)V
+
+    :cond_cb_ok
+    check-cast v2, Lu6/l;
+
+    invoke-static {p0, v2}, Ly1/d;->t(Lt1/p;Lu6/l;)Lt1/p;
+
+    move-result-object p0
+
+    const/4 v0, 0x0
+
+    invoke-virtual {p1, v0}, Lf1/u;->p(Z)V
+
+    return-object p0
+.end method
+
+.method private static attachCardFocus(Lt1/p;La2/y0;Lf1/u;)Lt1/p;
+    .locals 6
+
+    const v0, 0x2191bb02
+
+    invoke-virtual {p2, v0}, Lf1/u;->b0(I)V
+
+    invoke-virtual {p2}, Lf1/u;->Q()Ljava/lang/Object;
+
+    move-result-object v0
+
+    sget-object v1, Lf1/o;->a:Lf1/h;
+
+    if-ne v0, v1, :cond_card_state_ok
+
+    sget-object v0, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
+
+    invoke-static {v0}, Lf1/v;->z(Ljava/lang/Object;)Lf1/o1;
+
+    move-result-object v0
+
+    invoke-virtual {p2, v0}, Lf1/u;->k0(Ljava/lang/Object;)V
+
+    :cond_card_state_ok
+    check-cast v0, Lf1/f1;
+
+    invoke-interface {v0}, Lf1/a3;->getValue()Ljava/lang/Object;
+
+    move-result-object v2
+
+    check-cast v2, Ljava/lang/Boolean;
+
+    invoke-virtual {v2}, Ljava/lang/Boolean;->booleanValue()Z
+
+    move-result v2
+
+    if-eqz v2, :cond_card_unfocused
+
+    const/high16 v3, 0x3f800000    # 1.0f
+
+    const v4, 0x3f8ccccd    # 1.1f
+
+    goto :goto_card_zf
+
+    :cond_card_unfocused
+    const/4 v3, 0x0
+
+    const/high16 v4, 0x3f800000    # 1.0f
+
+    :goto_card_zf
+    invoke-static {p0, v3}, Lb1/e;->zIndex(Lt1/p;F)Lt1/p;
+
+    move-result-object p0
+
+    invoke-static {p0, v4}, Lx1/f;->g(Lt1/p;F)Lt1/p;
+
+    move-result-object p0
+
+    invoke-virtual {p2}, Lf1/u;->Q()Ljava/lang/Object;
+
+    move-result-object v3
+
+    if-ne v3, v1, :cond_card_cb_ok
+
+    new-instance v3, La0/z2;
+
+    const/16 v1, 0xa
+
+    invoke-direct {v3, v0, v1}, La0/z2;-><init>(Lf1/f1;I)V
+
+    invoke-virtual {p2, v3}, Lf1/u;->k0(Ljava/lang/Object;)V
+
+    :cond_card_cb_ok
+    check-cast v3, Lu6/l;
+
+    invoke-static {p0, v3}, Ly1/d;->t(Lt1/p;Lu6/l;)Lt1/p;
+
+    move-result-object p0
+
+    if-eqz v2, :cond_no_border
+
+    const/high16 v3, 0x40400000    # 3.0f
+
+    sget-wide v4, La2/y;->d:J
+
+    invoke-static {p0, v3, v4, v5, p1}, Ly/l;->i(Lt1/p;FJLa2/y0;)Lt1/p;
+
+    move-result-object p0
+
+    :cond_no_border
+    invoke-static {p0, p1}, Lx1/f;->a(Lt1/p;La2/y0;)Lt1/p;
+
+    move-result-object p0
+
+    const/4 v0, 0x0
+
+    invoke-virtual {p2, v0}, Lf1/u;->p(Z)V
+
+    return-object p0
+.end method
+
+.method public final invoke(Ljava/lang/Object;)Ljava/lang/Object;
+    .locals 5
+
+    iget v0, p0, Lb1/e;->e:I
+
+    const/16 v1, 0x61
+
+    if-ne v0, v1, :cond_place
+
+    check-cast p1, Ly1/b0;
+
+    invoke-virtual {p1}, Ly1/b0;->a()Z
+
+    move-result v0
+
+    invoke-static {v0}, Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;
+
+    move-result-object v0
+
+    iget-object v1, p0, Lb1/e;->f:Ljava/lang/Object;
+
+    check-cast v1, Lf1/f1;
+
+    invoke-interface {v1, v0}, Lf1/f1;->setValue(Ljava/lang/Object;)V
+
+    sget-object v0, Lf6/x;->a:Lf6/x;
+
+    return-object v0
+
+    :cond_place
+    check-cast p1, Lq2/g1;
+
+    iget-object v0, p0, Lb1/e;->f:Ljava/lang/Object;
+
+    check-cast v0, Lq2/h1;
+
+    iget-object v1, p0, Lb1/e;->g:Ljava/lang/Object;
+
+    check-cast v1, Ljava/lang/Float;
+
+    invoke-virtual {v1}, Ljava/lang/Float;->floatValue()F
+
+    move-result v1
+
+    invoke-static {v0, p1}, Lq2/g1;->b(Lq2/h1;Lq2/g1;)V
+
+    iget-wide v2, v0, Lq2/h1;->i:J
+
+    const/4 v4, 0x0
+
+    invoke-virtual {v0, v2, v3, v1, v4}, Lq2/h1;->e0(JFLu6/l;)V
+
+    sget-object v0, Lf6/x;->a:Lf6/x;
+
+    return-object v0
 .end method

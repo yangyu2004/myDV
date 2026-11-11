@@ -59,102 +59,34 @@
 .end method
 
 .method public static a(Landroid/content/Context;ZLl6/i;)Ljava/lang/Object;
-    .locals 4
+    .locals 3
 
-    .line 1
-    const/4 v0, 0x0
+    if-nez p1, :cond_done
 
-    .line 2
-    return-object v0
+    if-eqz p0, :cond_done
 
-    .line 3
-    sget-object v1, Lk6/a;->e:Lk6/a;
-
-    .line 4
-    .line 5
-    const/4 v2, 0x0
-
-    .line 6
-    if-eqz v0, :cond_0
-
-    .line 7
-    .line 8
-    if-nez p1, :cond_1
-
-    .line 9
-    .line 10
-    sget-object p1, Lf7/i0;->a:Lm7/e;
-
-    .line 11
-    .line 12
-    sget-object p1, Lk7/m;->a:Lg7/d;
-
-    .line 13
-    .line 14
-    new-instance v0, Lo5/f0;
-
-    .line 15
-    .line 16
-    const/4 v3, 0x0
-
-    .line 17
-    invoke-direct {v0, p0, v2, v3}, Lo5/f0;-><init>(Landroid/content/Context;Lj6/c;I)V
-
-    .line 18
-    .line 19
-    .line 20
-    invoke-static {p1, v0, p2}, Lf7/x;->A(Lj6/g;Lu6/p;Lj6/c;)Ljava/lang/Object;
-
-    .line 21
-    .line 22
-    .line 23
-    move-result-object p0
-
-    .line 24
-    if-ne p0, v1, :cond_1
-
-    .line 25
-    .line 26
-    return-object p0
-
-    .line 27
-    :cond_0
     sget-object v0, Lf7/i0;->a:Lm7/e;
 
-    .line 28
-    .line 29
-    sget-object v0, Lm7/d;->e:Lm7/d;
+    sget-object v0, Lk7/m;->a:Lg7/d;
 
-    .line 30
-    .line 31
-    new-instance v3, Lo5/i0;
+    new-instance v1, Lo5/i0;
 
-    .line 32
-    .line 33
-    invoke-direct {v3, p1, p0, v2}, Lo5/i0;-><init>(ZLandroid/content/Context;Lj6/c;)V
+    const/4 v2, 0x0
 
-    .line 34
-    .line 35
-    .line 36
-    invoke-static {v0, v3, p2}, Lf7/x;->A(Lj6/g;Lu6/p;Lj6/c;)Ljava/lang/Object;
+    invoke-direct {v1, p1, p0, v2}, Lo5/i0;-><init>(ZLandroid/content/Context;Lj6/c;)V
 
-    .line 37
-    .line 38
-    .line 39
+    invoke-static {v0, v1, p2}, Lf7/x;->A(Lj6/g;Lu6/p;Lj6/c;)Ljava/lang/Object;
+
     move-result-object p0
 
-    .line 40
-    if-ne p0, v1, :cond_1
+    sget-object p1, Lk6/a;->e:Lk6/a;
 
-    .line 41
-    .line 42
+    if-ne p0, p1, :cond_done
+
     return-object p0
 
-    .line 43
-    :cond_1
-    sget-object p0, Lf6/x;->a:Lf6/x;
+    :cond_done
+    sget-object v0, Lf6/x;->a:Lf6/x;
 
-    .line 44
-    .line 45
-    return-object p0
+    return-object v0
 .end method

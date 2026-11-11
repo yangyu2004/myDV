@@ -831,3 +831,15 @@
     .line 66
     return-void
 .end method
+
+.method public final onDestroy()V
+    .locals 1
+
+    invoke-super {p0}, Lk/j;->onDestroy()V
+
+    const/4 v0, 0x0
+
+    sput-object v0, Lcom/github/mytv/dv/MainActivity;->F:Lq5/g;
+
+    return-void
+.end method
