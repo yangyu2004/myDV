@@ -862,39 +862,10 @@
     .line 241
     .line 242
     :try_start_4
-    iget-object p1, v8, Lq5/k;->b:Lc6/b;
-
-    .line 243
-    .line 244
-    invoke-virtual {v9}, Lcom/github/mytv/dv/model/Author;->getSecUid()Ljava/lang/String;
-
-    .line 245
-    .line 246
-    .line 247
-    move-result-object v0
-
-    .line 248
-    invoke-virtual {v9}, Lcom/github/mytv/dv/model/Author;->getUid()Ljava/lang/String;
-
-    .line 249
-    .line 250
-    .line 251
-    move-result-object v5
-
-    .line 252
-    iget v9, v8, Lq5/k;->E:I
-
-    .line 253
-    .line 254
     iput v7, p0, Lq5/j;->f:I
 
-    .line 255
-    .line 256
-    invoke-virtual {p1, v9, v0, v5, p0}, Lc6/b;->t(ILjava/lang/String;Ljava/lang/String;Ll6/c;)Ljava/lang/Object;
+    invoke-virtual {v8, v9, v4, p0}, Lq5/k;->fetchCollection(Lcom/github/mytv/dv/model/Author;ZLl6/c;)Ljava/lang/Object;
 
-    .line 257
-    .line 258
-    .line 259
     move-result-object p1
 
     .line 260
@@ -1020,10 +991,8 @@
     .line 314
     move-result-wide v0
 
-    long-to-int p1, v0
-
     .line 315
-    iput p1, v8, Lq5/k;->E:I
+    iput-wide v0, v8, Lq5/k;->E:J
     :try_end_5
     .catchall {:try_start_5 .. :try_end_5} :catchall_1
 

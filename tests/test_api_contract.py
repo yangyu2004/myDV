@@ -105,6 +105,46 @@ class ApiContractTests(unittest.TestCase):
         with patch.object(api, 'test_douyin', side_effect=ValueError('invalid response')), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(api.main([]), 1)
 
+    def test_profile_self_redacts_user_identifiers_from_stdout(self):
+        replies = [
+            {
+                'text': '{"status_code":0,"user":{"nickname":"SensitiveNick","sec_uid":"MS4wLjABAAAA_SECRET","uid":"987654321"}}',
+                'status_code': 200,
+            },
+            {'text': '{"status_code":0,"aweme_list":[]}', 'status_code': 200},
+            {'text': '{"status_code":0,"aweme_list":[]}', 'status_code': 200},
+        ]
+        buf = io.StringIO()
+        with patch.object(api, 'get_douyin_ttwid', return_value='synthetic-ttwid'), patch.object(api, 'sign_and_request', side_effect=replies), contextlib.redirect_stdout(buf):
+            self.assertEqual(api.main(['sessionid=synthetic-cookie']), 0)
+        out = buf.getvalue()
+        self.assertNotIn('SensitiveNick', out)
+        self.assertNotIn('MS4wLjABAAAA_SECRET', out)
+        self.assertNotIn('987654321', out)
+
+    def test_collection_pagination_uses_64bit_cursor_and_deserializes_cursor_field(self):
+        root = Path(__file__).resolve().parents[1]
+        serializer = (root / 'smali/com/github/mytv/dv/model/UserWorksResponse$$serializer.smali').read_text()
+        self.assertIn('const-string v0, "cursor"', serializer)
+        self.assertIn('Lr7/a;->c(Lkotlinx/serialization/descriptors/SerialDescriptor;I)J', serializer)
+
+        k_source = (root / 'smali/q5/k.smali').read_text()
+        self.assertIn('.field public E:J', k_source)
+        self.assertNotIn('.field public E:I', k_source)
+        k_exit = k_source.split('.method public final k()V', 1)[1].split('.end method', 1)[0]
+        self.assertNotIn('Lq5/k;->C:Li7/g0;', k_exit)
+
+        j_source = (root / 'smali/q5/j.smali').read_text()
+        self.assertNotIn('long-to-int', j_source)
+        self.assertIn('iput-wide v0, v8, Lq5/k;->E:J', j_source)
+
+        a0_source = (root / 'smali/o5/a0.smali').read_text()
+        u_method = a0_source.split('.method public final u(Ljava/lang/String;Ljava/lang/String;JIILl6/c;)Ljava/lang/Object;', 1)[1].split('.end method', 1)[0]
+        self.assertIn('invoke-static {p3, p4}, Ljava/lang/String;->valueOf(J)Ljava/lang/String;', u_method)
+        self.assertIn('invoke-static {p5}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;', u_method)
+        self.assertIn('const-string v0, "cursor"', u_method)
+        self.assertIn('const-string v0, "offset"', u_method)
+
 
 if __name__ == '__main__':
     unittest.main()

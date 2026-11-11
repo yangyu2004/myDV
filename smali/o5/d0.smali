@@ -10,6 +10,8 @@
 
 .field public static c:Landroid/content/Context;
 
+.field public static final d:Li7/g0;
+
 
 # instance fields
 .field public final a:Landroid/content/SharedPreferences;
@@ -30,6 +32,18 @@
     .line 5
     .line 6
     sput-object v0, Lo5/d0;->Companion:Lo5/c0;
+
+    const/4 v0, 0x3
+
+    invoke-static {v0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object v0
+
+    invoke-static {v0}, Li7/x;->b(Ljava/lang/Object;)Li7/g0;
+
+    move-result-object v0
+
+    sput-object v0, Lo5/d0;->d:Li7/g0;
 
     .line 7
     .line 8
@@ -75,6 +89,22 @@
     iput-object p1, p0, Lo5/d0;->a:Landroid/content/SharedPreferences;
 
     sput-object p1, Lo5/d0;->b:Landroid/content/SharedPreferences;
+
+    invoke-static {}, Lo5/d0;->getPreloadCount()I
+
+    move-result v0
+
+    sget-object v1, Lo5/d0;->d:Li7/g0;
+
+    invoke-static {v0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object v0
+
+    invoke-virtual {v1, v0}, Li7/g0;->h(Ljava/lang/Object;)V
+
+    sget-object v0, Lo5/d0;->c:Landroid/content/Context;
+
+    invoke-static {v0}, Lcom/github/mytv/dv/helper/VideoPreloadHelper;->initCacheAsync(Landroid/content/Context;)V
 
     return-void
 .end method
@@ -408,14 +438,22 @@
     .locals 2
 
     sget-object v0, Lo5/d0;->b:Landroid/content/SharedPreferences;
-    if-eqz v0, :cond_end
+    if-eqz v0, :cond_sync_flow
 
-    invoke-interface {v0}, Landroid/content/SharedPreferences;->edit()Landroid/content/SharedPreferences;
+    invoke-interface {v0}, Landroid/content/SharedPreferences;->edit()Landroid/content/SharedPreferences$Editor;
     move-result-object v0
     const-string v1, "preload_count"
-    invoke-interface {v0, v1, p0}, Landroid/content/SharedPreferences;->putInt(Ljava/lang/String;I)Landroid/content/SharedPreferences;
+    invoke-interface {v0, v1, p0}, Landroid/content/SharedPreferences$Editor;->putInt(Ljava/lang/String;I)Landroid/content/SharedPreferences$Editor;
     move-result-object v0
-    invoke-interface {v0}, Landroid/content/SharedPreferences;->apply()V
+    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->apply()V
+
+    :cond_sync_flow
+    sget-object v0, Lo5/d0;->d:Li7/g0;
+    if-eqz v0, :cond_end
+
+    invoke-static {p0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+    move-result-object v1
+    invoke-virtual {v0, v1}, Li7/g0;->h(Ljava/lang/Object;)V
 
     :cond_end
     return-void
