@@ -22,10 +22,14 @@ def parse_axml_summary(data: bytes) -> dict:
     strings = []
     res_ids = []
     info = {
+        'package': None,
         'versionCode': None,
         'versionName': None,
+        'label': None,
         'allowBackup': None,
         'permissions': [],
+        'declared_permissions': [],
+        'authorities': [],
         'string_pool_aligned': False,
         'strings': strings,
     }
@@ -59,6 +63,7 @@ def parse_axml_summary(data: bytes) -> dict:
             for a in range(attr_count):
                 _, aname, araw, _, _, atype, adata = struct.unpack_from('<iiiHBBI', cbuf, abase + a * attr_size)
                 rid = res_ids[aname] if 0 <= aname < len(res_ids) else 0
+                aname_str = strings[aname] if 0 <= aname < len(strings) else ''
                 if ename == 'manifest' and rid == 0x0101021B:
                     assert atype == 0x10
                     info['versionCode'] = adata
@@ -67,11 +72,20 @@ def parse_axml_summary(data: bytes) -> dict:
                     info['versionName'] = strings[adata]
                     if araw >= 0:
                         assert strings[araw] == strings[adata]
+                elif ename == 'manifest' and rid == 0 and aname_str == 'package':
+                    assert atype == 0x03
+                    info['package'] = strings[adata]
                 elif ename == 'application' and rid == 0x01010280:
                     assert atype == 0x12
                     info['allowBackup'] = (adata != 0)
+                elif ename == 'application' and rid == 0x01010001 and atype == 0x03:
+                    info['label'] = strings[adata]
                 elif ename == 'uses-permission' and rid == 0x01010003 and atype == 0x03:
                     info['permissions'].append(strings[adata])
+                elif ename == 'permission' and rid == 0x01010003 and atype == 0x03:
+                    info['declared_permissions'].append(strings[adata])
+                elif ename == 'provider' and rid == 0x01010018 and atype == 0x03:
+                    info['authorities'].append(strings[adata])
         pos += csize
 
     return info
@@ -212,9 +226,17 @@ class BuildContractTests(unittest.TestCase):
         manifest_bytes = (REPO_ROOT / 'AndroidManifest.xml').read_bytes()
         info = parse_axml_summary(manifest_bytes)
         self.assertTrue(info['string_pool_aligned'])
-        self.assertEqual(info['versionCode'], 210)
-        self.assertEqual(info['versionName'], '2.1')
+        self.assertEqual(info['package'], 'com.github.mytv.dv.v2')
+        self.assertEqual(info['label'], 'myDV v2')
+        self.assertEqual(info['versionCode'], 220)
+        self.assertEqual(info['versionName'], '2.2')
         self.assertFalse(info['allowBackup'])
+        self.assertEqual(info['declared_permissions'], ['com.github.mytv.dv.v2.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'])
+        self.assertIn('com.github.mytv.dv.v2.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', info['permissions'])
+        self.assertCountEqual(
+            info['authorities'],
+            ['com.github.mytv.dv.v2.fileprovider', 'com.github.mytv.dv.v2.androidx-startup'],
+        )
         self.assertNotIn('android.permission.REQUEST_INSTALL_PACKAGES', info['permissions'])
         self.assertNotIn(b'REQUEST_INSTALL_PACKAGES', manifest_bytes)
         self.assertNotIn('REQUEST_INSTALL_PACKAGES'.encode('utf-16-le'), manifest_bytes)
@@ -280,12 +302,12 @@ class BuildContractTests(unittest.TestCase):
         (tricky_root / 'test.jks').write_bytes(b'synthetic-keystore')
 
         # Rewrite VERSION_CODE and a >10-char VERSION_NAME in the isolated copy of build.sh
-        long_vname = '2.1.0-rc1-longversion-2026'
+        long_vname = '2.2.0-rc1-longversion-2026'
         self.assertGreater(len(long_vname), 10)
         bsh_path = tricky_root / 'scripts/build.sh'
         bsh_text = bsh_path.read_text()
-        bsh_text = bsh_text.replace('VERSION_CODE=210', 'VERSION_CODE=345', 1)
-        bsh_text = bsh_text.replace('VERSION_NAME="2.1"', f'VERSION_NAME="{long_vname}"', 1)
+        bsh_text = bsh_text.replace('VERSION_CODE=220', 'VERSION_CODE=345', 1)
+        bsh_text = bsh_text.replace('VERSION_NAME="2.2"', f'VERSION_NAME="{long_vname}"', 1)
 
         # Pre-populate verified apktool jar in isolated MYDV_CACHE_DIR using synthetic jar + matching hash
         synthetic_jar_bytes = b'synthetic-apktool-2.10.0-jar'
@@ -348,9 +370,16 @@ class BuildContractTests(unittest.TestCase):
             patched_manifest = zf.read('AndroidManifest.xml')
             post_info = parse_axml_summary(patched_manifest)
             self.assertTrue(post_info['string_pool_aligned'])
+            self.assertEqual(post_info['package'], 'com.github.mytv.dv.v2')
+            self.assertEqual(post_info['label'], 'myDV v2')
             self.assertEqual(post_info['versionCode'], 345)
             self.assertEqual(post_info['versionName'], long_vname)
             self.assertFalse(post_info['allowBackup'])
+            self.assertEqual(post_info['declared_permissions'], ['com.github.mytv.dv.v2.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'])
+            self.assertCountEqual(
+                post_info['authorities'],
+                ['com.github.mytv.dv.v2.fileprovider', 'com.github.mytv.dv.v2.androidx-startup'],
+            )
             self.assertNotIn('android.permission.REQUEST_INSTALL_PACKAGES', post_info['permissions'])
             self.assertNotIn(b'REQUEST_INSTALL_PACKAGES', patched_manifest)
             self.assertNotIn('REQUEST_INSTALL_PACKAGES'.encode('utf-16-le'), patched_manifest)
@@ -364,7 +393,7 @@ class EmulatorSmokeScriptTests(unittest.TestCase):
         (self.root / 'scripts').mkdir()
         (self.root / 'dist').mkdir()
         shutil.copyfile(REPO_ROOT / 'scripts/emulator_test.sh', self.root / 'scripts/emulator_test.sh')
-        (self.root / 'dist/myDV-v2.1.apk').write_bytes(b'synthetic-apk')
+        (self.root / 'dist/myDV-v2.2.apk').write_bytes(b'synthetic-apk')
         self.out_dir = self.root / 'emu_out'
         self.out_dir.mkdir()
         (self.out_dir / 'stale_previous.png').write_bytes(b'stale')
@@ -416,7 +445,7 @@ case "$1 $2" in
         if [ "$3" = "-b" ] && [ "$4" = "crash" ]; then
             c=$(cat "{self.state_file}")
             if [ "{mode}" = "crash_buffer_hit" ] && [ "$c" -ge 2 ]; then
-                echo "E AndroidRuntime: Process: com.github.mytv.dv, PID: 4242"
+                echo "E AndroidRuntime: Process: com.github.mytv.dv.v2, PID: 4242"
                 echo "E AndroidRuntime: java.lang.VerifyError: synthetic failure"
             fi
         fi
@@ -457,7 +486,8 @@ exit 0
             self.assertTrue((self.out_dir / expected).exists(), expected)
         calls = self.log_calls.read_text()
         self.assertIn('logcat -c', calls)
-        self.assertGreaterEqual(calls.count('shell pidof com.github.mytv.dv'), 5)
+        self.assertIn('shell am start -n com.github.mytv.dv.v2/com.github.mytv.dv.MainActivity', calls)
+        self.assertGreaterEqual(calls.count('shell pidof com.github.mytv.dv.v2'), 5)
         self.assertGreaterEqual(calls.count('logcat -d -b crash'), 4)
 
     def test_fails_when_process_dies_after_navigation_key(self):

@@ -4,7 +4,6 @@
 
 # interfaces
 .implements Lu6/q;
-.implements Lu6/l;
 
 
 # static fields
@@ -4542,13 +4541,13 @@
 
     sget-object v3, Lg6/q;->e:Lg6/q;
 
-    new-instance v4, Lb1/e;
+    new-instance v4, Lcom/github/mytv/dv/helper/FocusZIndexCallback;
 
     iget-object p0, p0, Lb1/e;->f:Ljava/lang/Object;
 
     const/16 p2, 0x64
 
-    invoke-direct {v4, p2, v0, p0}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+    invoke-direct {v4, p2, v0, p0}, Lcom/github/mytv/dv/helper/FocusZIndexCallback;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
 
     invoke-interface {p1, v1, v2, v3, v4}, Lq2/v0;->j(IILjava/util/Map;Lu6/l;)Lq2/u0;
 
@@ -4690,13 +4689,13 @@
 
     if-ne v2, v1, :cond_cb_ok
 
-    new-instance v2, Lb1/e;
+    new-instance v2, Lcom/github/mytv/dv/helper/FocusZIndexCallback;
 
     const/16 v1, 0x61
 
     const/4 v3, 0x0
 
-    invoke-direct {v2, v1, v0, v3}, Lb1/e;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
+    invoke-direct {v2, v1, v0, v3}, Lcom/github/mytv/dv/helper/FocusZIndexCallback;-><init>(ILjava/lang/Object;Ljava/lang/Object;)V
 
     invoke-virtual {p1, v2}, Lf1/u;->k0(Ljava/lang/Object;)V
 
@@ -4813,61 +4812,4 @@
     invoke-virtual {p2, v0}, Lf1/u;->p(Z)V
 
     return-object p0
-.end method
-
-.method public final invoke(Ljava/lang/Object;)Ljava/lang/Object;
-    .locals 5
-
-    iget v0, p0, Lb1/e;->e:I
-
-    const/16 v1, 0x61
-
-    if-ne v0, v1, :cond_place
-
-    check-cast p1, Ly1/b0;
-
-    invoke-virtual {p1}, Ly1/b0;->a()Z
-
-    move-result v0
-
-    invoke-static {v0}, Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;
-
-    move-result-object v0
-
-    iget-object v1, p0, Lb1/e;->f:Ljava/lang/Object;
-
-    check-cast v1, Lf1/f1;
-
-    invoke-interface {v1, v0}, Lf1/f1;->setValue(Ljava/lang/Object;)V
-
-    sget-object v0, Lf6/x;->a:Lf6/x;
-
-    return-object v0
-
-    :cond_place
-    check-cast p1, Lq2/g1;
-
-    iget-object v0, p0, Lb1/e;->f:Ljava/lang/Object;
-
-    check-cast v0, Lq2/h1;
-
-    iget-object v1, p0, Lb1/e;->g:Ljava/lang/Object;
-
-    check-cast v1, Ljava/lang/Float;
-
-    invoke-virtual {v1}, Ljava/lang/Float;->floatValue()F
-
-    move-result v1
-
-    invoke-static {v0, p1}, Lq2/g1;->b(Lq2/h1;Lq2/g1;)V
-
-    iget-wide v2, v0, Lq2/h1;->i:J
-
-    const/4 v4, 0x0
-
-    invoke-virtual {v0, v2, v3, v1, v4}, Lq2/h1;->e0(JFLu6/l;)V
-
-    sget-object v0, Lf6/x;->a:Lf6/x;
-
-    return-object v0
 .end method

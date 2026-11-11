@@ -20,8 +20,9 @@ if [ ! -x "$ADB" ]; then
 fi
 
 SERIAL="${ANDROID_SERIAL:-emulator-5554}"
-PKG="com.github.mytv.dv"
-APK_PATH="${MYDV_TEST_APK:-$DIR/dist/myDV-v2.1.apk}"
+PKG="${MYDV_APP_ID:-com.github.mytv.dv.v2}"
+MAIN_ACTIVITY="com.github.mytv.dv.MainActivity"
+APK_PATH="${MYDV_TEST_APK:-$DIR/dist/myDV-v2.2.apk}"
 OUT="${MYDV_EMU_OUT:-/tmp/mydv_emu}"
 BOOT_WAIT="${MYDV_BOOT_WAIT:-12}"
 KEY_WAIT="${MYDV_KEY_WAIT:-1.5}"
@@ -56,6 +57,13 @@ assert_alive() {
         printf '%s\n' "$crash_log" | tail -n 30 >&2
         exit 1
     fi
+    local app_crash_log
+    app_crash_log=$("$ADB" -s "$SERIAL" logcat -d -s myDV_CRASH || true)
+    if printf '%s\n' "$app_crash_log" | grep -qE "=== 应用崩溃 ===|Exception|Error"; then
+        echo "!! [$stage] 检测到 myDV_CRASH 捕获崩溃:" >&2
+        printf '%s\n' "$app_crash_log" | tail -n 30 >&2
+        exit 1
+    fi
 }
 
 key() {
@@ -69,7 +77,7 @@ echo "== 安装 APK =="
 "$ADB" -s "$SERIAL" install -r "$APK_PATH"
 
 echo "== 启动 =="
-"$ADB" -s "$SERIAL" shell am start -n "$PKG/.MainActivity"
+"$ADB" -s "$SERIAL" shell am start -n "$PKG/$MAIN_ACTIVITY"
 sleep "$BOOT_WAIT"
 INIT_PID=$("$ADB" -s "$SERIAL" shell pidof "$PKG" | tr -d '\r[:space:]' || true)
 if [ -z "$INIT_PID" ]; then

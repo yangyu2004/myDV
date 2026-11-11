@@ -32,23 +32,21 @@
 ### 5. 剔除“粉丝”标签
 - **改进**：电视与投影仪场景下粉丝列表完全无实际价值，将原位置彻底移除，由“收藏”原位替换，界面整洁聚焦。
 
-### 6. 防降级覆盖升级与 Manifest 安全加固
-- **改进**：二进制补丁 Manifest `versionCode` → `210`、`versionName` → `2.1`（版本号统一在 `scripts/build.sh` 顶部配置，StringPool 动态重写不受长度限制），同步关闭 `android:allowBackup="false"` 防止导出本地会话凭据，并移除底包去更新后无用的 `REQUEST_INSTALL_PACKAGES` 权限；同包名、同签名且版本号递增时可直接覆盖安装（旧签名版本迁移方式见下方说明）。
+### 6. 独立包名新旧双开共存与 Manifest 安全加固
+- **改进**：默认构建为独立应用包名 `com.github.mytv.dv.v2`（桌面名称 **`myDV v2`**，`versionCode=220`、`versionName=2.2`，支持通过环境变量 `MYDV_APP_ID` / `MYDV_APP_LABEL` 自定义），同步隔离 `FileProvider`、`androidx-startup` 与自定义广播权限命名空间，安装测试时**绝不覆盖或影响设备上原有的 `com.github.mytv.dv` 旧版及登录态**；同时关闭 `android:allowBackup="false"` 并移除无用的 `REQUEST_INSTALL_PACKAGES` 权限。
 
 ---
 
 ## 📥 安装与部署
 
-自建签名产物默认输出为 `dist/myDV-v2.1.apk`（请勿公开二次分发原包资产或重打包 APK）：
-
-> ⚠️ **旧版（v1.0.5-mod 及更早）升级注意**：v1.0.5-mod2 起更换了全新签名密钥，无法直接覆盖安装，请先卸载旧版再安装（登录态会丢失，需重新登录）；`v1.0.5-mod2` / `v1.5` / `v2.0`（`versionCode=135`）同签名用户可直接 `adb install -r` 覆盖升级至 `v2.1`（`versionCode=210`）。
+自建签名产物默认输出为 `dist/myDV-v2.2.apk`（独立包名 `com.github.mytv.dv.v2`，可与原版/旧版 `myDV` 并存双开；请勿公开二次分发原包资产或重打包 APK）：
 
 ### 安装方式：
-1. **U 盘安装**：将本地构建生成的 `dist/myDV-v2.1.apk` 存入 U 盘，插到电视/投影仪上通过文件管理器安装。
+1. **U 盘安装**：将本地构建生成的 `dist/myDV-v2.2.apk` 存入 U 盘，插到电视/投影仪上通过文件管理器安装，桌面将新增独立的 **`myDV v2`** 图标，原有 `myDV` 不受影响。
 2. **ADB 远程安装**：
    ```bash
    adb connect <电视IP>:5555
-   adb install -r dist/myDV-v2.1.apk
+   adb install -r dist/myDV-v2.2.apk
    ```
 
 ---
@@ -81,7 +79,7 @@ cd myDV
 # 执行一键构建脚本（自动汇编全部 classes*.dex、加固 Manifest、注入基础包、对齐并签名校验）
 ./scripts/build.sh
 ```
-签名验证通过后，构建产物将输出至：`dist/myDV-v2.1.apk`；签名或验证失败不会覆盖上一次的产物。
+签名验证通过后，构建产物将输出至：`dist/myDV-v2.2.apk`；签名或验证失败不会覆盖上一次的产物。
 
 ### 离线回归测试
 Python 3.10+ 环境需安装 `requests` 和 `gmssl`（API 脚本依赖）。以下测试使用合成数据和模拟请求，不访问抖音、不读取真实签名密钥：

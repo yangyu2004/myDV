@@ -31,6 +31,9 @@ class FocusCursorContractTests(unittest.TestCase):
 
     def test_profile_grid_card_has_scoped_focus_zindex_scale_and_palette_white_border(self):
         b1_source = (ROOT / 'smali/b1/e.smali').read_text()
+        # Regression gate: R8 Function3 class must never also implement Lu6/l (Function1),
+        # otherwise TypeIntrinsics.getFunctionArity returns 1 and throws ClassCastException!
+        self.assertNotIn('.implements Lu6/l;', b1_source)
         self.assertIn('Lb1/e;->attachRowFocusZIndex(Lt1/p;Lf1/u;)Lt1/p;', b1_source)
         self.assertIn('Lb1/e;->attachCardFocus(Lt1/p;La2/y0;Lf1/u;)Lt1/p;', b1_source)
 
@@ -38,10 +41,25 @@ class FocusCursorContractTests(unittest.TestCase):
             'smali/b1/e.smali',
             '.method private static attachCardFocus(Lt1/p;La2/y0;Lf1/u;)Lt1/p;',
         )
-        zindex_place = method_body(
+        measure_zindex = method_body(
             'smali/b1/e.smali',
+            '.method private static measureZIndex(Lb1/e;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lq2/u0;',
+        )
+        row_focus = method_body(
+            'smali/b1/e.smali',
+            '.method private static attachRowFocusZIndex(Lt1/p;Lf1/u;)Lt1/p;',
+        )
+        zindex_place = method_body(
+            'smali/com/github/mytv/dv/helper/FocusZIndexCallback.smali',
             '.method public final invoke(Ljava/lang/Object;)Ljava/lang/Object;',
         )
+
+        # Regression gate for Crash #2: both 1-arg Function1 (Lu6/l) callbacks (0x61 focus & 0x64 layout placement)
+        # MUST instantiate FocusZIndexCallback, never Lb1/e (which implements Lu6/q, not Lu6/l).
+        self.assertIn('new-instance v4, Lcom/github/mytv/dv/helper/FocusZIndexCallback;', measure_zindex)
+        self.assertNotIn('new-instance v4, Lb1/e;', measure_zindex)
+        self.assertIn('new-instance v2, Lcom/github/mytv/dv/helper/FocusZIndexCallback;', row_focus)
+        self.assertNotIn('new-instance v2, Lb1/e;', row_focus)
 
         # Scoped zIndex(1.0f / 0.0f) via Placeable.e0(J, F, Function1)
         self.assertIn('invoke-static {p0, v3}, Lb1/e;->zIndex(Lt1/p;F)Lt1/p;', card_focus)

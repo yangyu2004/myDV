@@ -2,10 +2,12 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# 发布版本:versionCode 必须大于已发布包的 135,否则无法覆盖安装
-VERSION_CODE=210
-VERSION_NAME="2.1"
-echo "=== Building myDV v${VERSION_NAME} (基于 v1.0.5 经典版二开) ==="
+# 独立共存发布版：默认使用独立 applicationId (com.github.mytv.dv.v2) 与桌面名 (myDV v2)，不覆盖旧版 com.github.mytv.dv
+VERSION_CODE=220
+VERSION_NAME="2.2"
+APP_ID="${MYDV_APP_ID:-com.github.mytv.dv.v2}"
+APP_LABEL="${MYDV_APP_LABEL:-myDV v2}"
+echo "=== Building ${APP_LABEL} v${VERSION_NAME} (pkg=${APP_ID}, 基于 v1.0.5 经典版二开) ==="
 echo "Project root: $DIR"
 
 # 1. 查找 Java 环境
@@ -117,8 +119,8 @@ fi
 rm -f "$BUILD_DIR"/classes*.dex
 cp "$DIR/base/base.apk" "$BUILD_DIR/unaligned.apk"
 
-# 从 compiled.apk 提取全部 classes*.dex 与二进制 AndroidManifest.xml，安全重写 StringPool / 属性 / 权限后回填
-python3 - "$BUILD_DIR" "$VERSION_CODE" "$VERSION_NAME" <<'PY'
+# 从 compiled.apk 提取全部 classes*.dex 与二进制 AndroidManifest.xml，安全重写 StringPool / 独立包名 / Provider / 权限后回填
+python3 - "$BUILD_DIR" "$VERSION_CODE" "$VERSION_NAME" "$APP_ID" "$APP_LABEL" <<'PY'
 import io
 import os
 import re
@@ -129,8 +131,13 @@ import zipfile
 build_dir = sys.argv[1]
 version_code = int(sys.argv[2])
 version_name = sys.argv[3]
+target_pkg = sys.argv[4]
+target_label = sys.argv[5]
 
+ORIG_PKG = "com.github.mytv.dv"
+RES_LABEL = 0x01010001
 RES_NAME = 0x01010003
+RES_AUTHORITIES = 0x01010018
 RES_VERSION_CODE = 0x0101021B
 RES_VERSION_NAME = 0x0101021C
 RES_ALLOW_BACKUP = 0x01010280
@@ -147,7 +154,7 @@ def encode_utf16_entry(text: str) -> bytes:
     return header + raw + b"\x00\x00"
 
 
-def patch_axml(data: bytes, target_code: int, target_name: str) -> bytes:
+def patch_axml(data: bytes, target_code: int, target_name: str, pkg_name: str, app_label: str) -> bytes:
     if len(data) < 8:
         sys.exit("Error: AndroidManifest.xml 长度异常")
     magic, hdr_size, _ = struct.unpack_from("<HHI", data, 0)
@@ -199,10 +206,32 @@ def patch_axml(data: bytes, target_code: int, target_name: str) -> bytes:
     def res_id_of(idx: int) -> int:
         return res_ids[idx] if 0 <= idx < len(res_ids) else 0
 
+    def intern_str(text: str) -> int:
+        for idx in range(len(res_ids), len(strings)):
+            if strings[idx] == text:
+                return idx
+        idx = len(strings)
+        strings.append(text)
+        return idx
+
+    def set_str_attr(cbuf: bytearray, aoff: int, ans: int, aname: int, text: str) -> None:
+        sidx = intern_str(text)
+        struct.pack_into("<iiiHBBI", cbuf, aoff, ans, aname, sidx, 8, 0, 0x03, sidx)
+
+    def remap_namespaced(val: str) -> str:
+        # 优先按固定后缀幂等重写，避免二次构建出现 .v2.v2
+        m = re.match(r"^com\.github\.mytv\.dv(?:\.[A-Za-z0-9_]+)*\.(DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION|fileprovider|androidx-startup)$", val)
+        if m:
+            return f"{pkg_name}.{m.group(1)}"
+        if val == ORIG_PKG:
+            return pkg_name
+        return val
+
     patched_code = False
     patched_name = False
+    patched_pkg = False
     patched_backup = False
-    vname_str_idx = None
+    patched_label = False
     filtered_chunks = []
     i = 0
 
@@ -230,28 +259,63 @@ def patch_axml(data: bytes, target_code: int, target_name: str) -> bytes:
             if elem_name == "manifest":
                 for a in range(attr_count):
                     aoff = attr_base + a * attr_size
-                    ans, aname, araw, _, _, atype, adata = struct.unpack_from("<iiiHBBI", cbuf, aoff)
+                    ans, aname, _, _, _, _, _ = struct.unpack_from("<iiiHBBI", cbuf, aoff)
                     rid = res_id_of(aname)
+                    aname_str = strings[aname] if 0 <= aname < len(strings) else ""
                     if rid == RES_VERSION_CODE:
                         struct.pack_into("<iiiHBBI", cbuf, aoff, ans, aname, -1, 8, 0, 0x10, target_code)
                         patched_code = True
                     elif rid == RES_VERSION_NAME:
-                        vname_str_idx = adata
+                        set_str_attr(cbuf, aoff, ans, aname, target_name)
                         patched_name = True
+                    elif ans == -1 and aname_str == "package":
+                        set_str_attr(cbuf, aoff, ans, aname, pkg_name)
+                        patched_pkg = True
+
+            elif elem_name in ("permission", "uses-permission"):
+                for a in range(attr_count):
+                    aoff = attr_base + a * attr_size
+                    ans, aname, _, _, _, atype, adata = struct.unpack_from("<iiiHBBI", cbuf, aoff)
+                    if res_id_of(aname) == RES_NAME and atype == 0x03 and 0 <= adata < len(strings):
+                        cur = strings[adata]
+                        if "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" in cur:
+                            set_str_attr(cbuf, aoff, ans, aname, remap_namespaced(cur))
+
             elif elem_name == "application":
                 for a in range(attr_count):
                     aoff = attr_base + a * attr_size
-                    ans, aname, _, _, _, _, _ = struct.unpack_from("<iiiHBBI", cbuf, aoff)
-                    if res_id_of(aname) == RES_ALLOW_BACKUP:
+                    ans, aname, _, _, _, atype, adata = struct.unpack_from("<iiiHBBI", cbuf, aoff)
+                    rid = res_id_of(aname)
+                    if rid == RES_ALLOW_BACKUP:
                         struct.pack_into("<iiiHBBI", cbuf, aoff, ans, aname, -1, 8, 0, 0x12, 0)
                         patched_backup = True
+                    elif rid == RES_LABEL:
+                        set_str_attr(cbuf, aoff, ans, aname, app_label)
+                        patched_label = True
+                    elif rid == RES_NAME and atype == 0x03 and 0 <= adata < len(strings):
+                        cur = strings[adata]
+                        if cur.startswith("."):
+                            set_str_attr(cbuf, aoff, ans, aname, ORIG_PKG + cur)
+
+            elif elem_name in ("activity", "service", "receiver", "provider"):
+                for a in range(attr_count):
+                    aoff = attr_base + a * attr_size
+                    ans, aname, _, _, _, atype, adata = struct.unpack_from("<iiiHBBI", cbuf, aoff)
+                    rid = res_id_of(aname)
+                    if rid == RES_NAME and atype == 0x03 and 0 <= adata < len(strings):
+                        cur = strings[adata]
+                        if cur.startswith("."):
+                            set_str_attr(cbuf, aoff, ans, aname, ORIG_PKG + cur)
+                    elif elem_name == "provider" and rid == RES_AUTHORITIES and atype == 0x03 and 0 <= adata < len(strings):
+                        cur = strings[adata]
+                        set_str_attr(cbuf, aoff, ans, aname, remap_namespaced(cur))
 
         filtered_chunks.append([ctype, chdr, cbuf])
         i += 1
 
-    if not (patched_code and patched_name and patched_backup):
+    if not (patched_code and patched_name and patched_pkg and patched_backup and patched_label):
         sys.exit(
-            f"Error: Manifest 缺少必需属性 (versionCode={patched_code}, versionName={patched_name}, allowBackup={patched_backup})"
+            f"Error: Manifest 缺少必需属性 (versionCode={patched_code}, versionName={patched_name}, package={patched_pkg}, allowBackup={patched_backup}, label={patched_label})"
         )
 
     other_refs = set(range(len(res_ids)))
@@ -261,40 +325,19 @@ def patch_axml(data: bytes, target_code: int, target_name: str) -> bytes:
             other_refs.update((comment, prefix, uri))
         elif ctype == 0x0102:
             _, comment, ns, name_idx, attr_start, attr_size, attr_count = struct.unpack_from("<IIiiHHH", cbuf, 8)
-            elem_name = strings[name_idx] if 0 <= name_idx < len(strings) else ""
             other_refs.update((comment, ns, name_idx))
             attr_base = 16 + attr_start
             for a in range(attr_count):
                 ans, aname, araw, _, _, atype, adata = struct.unpack_from("<iiiHBBI", cbuf, attr_base + a * attr_size)
-                if elem_name == "manifest" and res_id_of(aname) == RES_VERSION_NAME:
-                    other_refs.update((ans, aname))
-                else:
-                    other_refs.update((ans, aname, araw))
-                    if atype == 0x03:
-                        other_refs.add(adata)
+                other_refs.update((ans, aname, araw))
+                if atype == 0x03:
+                    other_refs.add(adata)
         elif ctype == 0x0103:
             _, comment, ns, name_idx = struct.unpack_from("<IIii", cbuf, 8)
             other_refs.update((comment, ns, name_idx))
 
-    if vname_str_idx in other_refs or not (0 <= vname_str_idx < len(strings)):
-        vname_str_idx = len(strings)
-        strings.append(target_name)
-    else:
-        strings[vname_str_idx] = target_name
-
-    for ctype, _, cbuf in filtered_chunks:
-        if ctype == 0x0102:
-            _, _, _, name_idx, attr_start, attr_size, attr_count = struct.unpack_from("<IIiiHHH", cbuf, 8)
-            if 0 <= name_idx < len(strings) and strings[name_idx] == "manifest":
-                attr_base = 16 + attr_start
-                for a in range(attr_count):
-                    aoff = attr_base + a * attr_size
-                    ans, aname, _, _, _, _, _ = struct.unpack_from("<iiiHBBI", cbuf, aoff)
-                    if res_id_of(aname) == RES_VERSION_NAME:
-                        struct.pack_into("<iiiHBBI", cbuf, aoff, ans, aname, vname_str_idx, 8, 0, 0x03, vname_str_idx)
-
-    for idx, val in enumerate(strings):
-        if val == DROP_PERMISSION and idx not in other_refs and idx != vname_str_idx:
+    for idx in range(len(res_ids), len(strings)):
+        if idx not in other_refs:
             strings[idx] = ""
 
     encoded = [encode_utf16_entry(s) for s in strings]
@@ -352,7 +395,7 @@ with zipfile.ZipFile(compiled_path, "r") as zf_compiled:
         dex_payloads[dex_name] = payload
         with open(os.path.join(build_dir, dex_name), "wb") as df:
             df.write(payload)
-    manifest_patched = patch_axml(zf_compiled.read("AndroidManifest.xml"), version_code, version_name)
+    manifest_patched = patch_axml(zf_compiled.read("AndroidManifest.xml"), version_code, version_name, target_pkg, target_label)
 
 print(f"   Extracted & injecting DEX files: {', '.join(dex_names)}")
 
