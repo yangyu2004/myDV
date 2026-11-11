@@ -118,37 +118,26 @@
     move-result-object v0
 
     .line 44
+    sget-object v2, Ljava/util/Locale;->ROOT:Ljava/util/Locale;
+
+    invoke-virtual {v1, v2}, Ljava/lang/String;->toLowerCase(Ljava/util/Locale;)Ljava/lang/String;
+
+    move-result-object v1
+
     const-string v2, "douyin.com"
 
-    .line 45
-    .line 46
-    const/4 v3, 0x0
+    invoke-virtual {v1, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
-    .line 47
-    invoke-static {v1, v2, v3}, Lc7/m;->Y(Ljava/lang/CharSequence;Ljava/lang/String;Z)Z
-
-    .line 48
-    .line 49
-    .line 50
     move-result v2
 
-    .line 51
     if-nez v2, :cond_0
 
-    .line 52
-    .line 53
-    const-string v2, "douyinvod.com"
+    const-string v2, ".douyin.com"
 
-    .line 54
-    .line 55
-    invoke-static {v1, v2, v3}, Lc7/m;->Y(Ljava/lang/CharSequence;Ljava/lang/String;Z)Z
+    invoke-virtual {v1, v2}, Ljava/lang/String;->endsWith(Ljava/lang/String;)Z
 
-    .line 56
-    .line 57
-    .line 58
     move-result v1
 
-    .line 59
     if-eqz v1, :cond_1
 
     .line 60

@@ -98,6 +98,8 @@
     move-result-object v0
 
     .line 25
+    const/4 v2, 0x5
+
     new-array v2, v2, [Lf6/g;
 
     .line 26
@@ -126,6 +128,10 @@
     const/4 v0, 0x3
 
     .line 37
+    aput-object v1, v2, v0
+
+    const/4 v0, 0x4
+
     aput-object v1, v2, v0
 
     .line 38

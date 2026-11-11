@@ -6,12 +6,21 @@ dist/
 __pycache__/
 *.pyc
 
-# 签名密钥与二进制底包（永不入库）
+# 签名密钥、环境变量与二进制底包（永不入库）
 *.jks
 *.keystore
 *.p12
+*.pass
+*.key
+*.pem
+*.p8
+*.idsig
 *.apk
+.env
+.env.*
 base/
+/base
 
 jadx-debug/
 jadx-out/
+jadx*/

@@ -32,40 +32,39 @@
 ### 5. 剔除“粉丝”标签
 - **改进**：电视与投影仪场景下粉丝列表完全无实际价值，将原位置彻底移除，由“收藏”原位替换，界面整洁聚焦。
 
-### 6. 防降级覆盖升级
-- **改进**：二进制补丁 Manifest `versionCode` 100 → 135，同包名、同签名且版本号符合系统要求时可覆盖安装；更换签名的旧版迁移方式见下方说明。
+### 6. 防降级覆盖升级与 Manifest 安全加固
+- **改进**：二进制补丁 Manifest `versionCode` → `210`、`versionName` → `2.1`（版本号统一在 `scripts/build.sh` 顶部配置，StringPool 动态重写不受长度限制），同步关闭 `android:allowBackup="false"` 防止导出本地会话凭据，并移除底包去更新后无用的 `REQUEST_INSTALL_PACKAGES` 权限；同包名、同签名且版本号递增时可直接覆盖安装（旧签名版本迁移方式见下方说明）。
 
 ---
 
-## 📥 下载与安装
+## 📥 安装与部署
 
-已编译且签名的稳定 APK 可直接在 Releases 中下载：
+自建签名产物默认输出为 `dist/myDV-v2.1.apk`（请勿公开二次分发原包资产或重打包 APK）：
 
-👉 **[前往 Releases 下载最新 APK (`myDV-v1.0.5-mod2.apk`)](https://github.com/yangyu2004/myDV/releases)**
-
-> ⚠️ **旧版（v1.0.5-mod 及更早）升级注意**：v1.0.5-mod2 起更换了全新签名密钥，无法直接覆盖安装，请先卸载旧版再安装（登录态会丢失，需重新登录）。
+> ⚠️ **旧版（v1.0.5-mod 及更早）升级注意**：v1.0.5-mod2 起更换了全新签名密钥，无法直接覆盖安装，请先卸载旧版再安装（登录态会丢失，需重新登录）；`v1.0.5-mod2` / `v1.5` / `v2.0`（`versionCode=135`）同签名用户可直接 `adb install -r` 覆盖升级至 `v2.1`（`versionCode=210`）。
 
 ### 安装方式：
-1. **U 盘安装**：下载 APK 存入 U 盘，插到电视/投影仪上通过文件管理器安装。
+1. **U 盘安装**：将本地构建生成的 `dist/myDV-v2.1.apk` 存入 U 盘，插到电视/投影仪上通过文件管理器安装。
 2. **ADB 远程安装**：
    ```bash
    adb connect <电视IP>:5555
-   adb install -r myDV-v1.0.5-mod2.apk
+   adb install -r dist/myDV-v2.1.apk
    ```
 
 ---
 
 ## 🛠️ 本地编译与构建
 
-项目保留了完整的可逆向汇编源码与工程结构，任何开发者均可自行构建与修改：
+项目保留了逆向补丁构建脚本与工程结构，供个人学习研究在本地自行构建验证：
 
 ### 环境依赖
 - **Java Runtime**：JDK 17 或以上
 - **Android SDK Build-Tools**（必需；脚本会自动检测 `ANDROID_SDK_ROOT` / `ANDROID_HOME` 及常见路径中的 `zipalign` 与 `apksigner`，缺失时构建失败）
-- **Python 3**（用于构建 Manifest 补丁）
+- **Python 3**（用于多 DEX 整合与二进制 AXML Manifest 补丁）
+- **Apktool 2.10.0**（脚本自动缓存至 `${MYDV_CACHE_DIR:-~/.cache/mydv}/apktool_2.10.0.jar` 并强制校验官方 SHA-256）
 
 ### 构建前置
-1. **基础包**：从原项目 Release 下载原版 `myDV_v1.0.5` APK，放置为 `base/base.apk`（版权原因不入库）。
+1. **基础包**：准备原版 `myDV_v1.0.5` APK 并放置为 `base/base.apk`（原包文件不入库）。
 2. **签名密钥**：自行生成 keystore（不入库），脚本按以下顺序读取：
    - 密钥路径：环境变量 `MYDV_KEYSTORE`，默认 `~/.mydv-signing/mydv-release-v2.jks`
    - 密钥密码：环境变量 `MYDV_KS_PASS`，默认读取 `~/.mydv-signing/mydv.pass`
@@ -79,21 +78,21 @@
 git clone https://github.com/yangyu2004/myDV.git
 cd myDV
 
-# 执行一键构建脚本（自动汇编 DEX、注入基础包、对齐并签名）
+# 执行一键构建脚本（自动汇编全部 classes*.dex、加固 Manifest、注入基础包、对齐并签名校验）
 ./scripts/build.sh
 ```
-签名验证通过后，构建产物将输出至：`dist/myDV-v1.0.5-mod2.apk`；签名或验证失败不会覆盖上一次的产物。
+签名验证通过后，构建产物将输出至：`dist/myDV-v2.1.apk`；签名或验证失败不会覆盖上一次的产物。
 
 ### 离线回归测试
 Python 3.10+ 环境需安装 `requests` 和 `gmssl`（API 脚本依赖）。以下测试使用合成数据和模拟请求，不访问抖音、不读取真实签名密钥：
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-这些测试不替代电视实机验收。
+这些测试不替代电视实机验收（模拟器冒烟可使用 `bash scripts/emulator_test.sh`，会在每次按键导航后校验进程 PID 存活与 `logcat -b crash` 零崩溃）。
 
 ---
 
 ## 📄 声明
 
-1. 本项目所有修改仅供个人学习、大屏无障碍交互研究及家庭影音体验优化使用。
-2. 项目遵守原软件许可与开源倡议，不包含任何商业变现行为。相关服务接口及内容版权归原平台所有。
+1. 本仓库仅作为个人大屏无障碍交互研究、逆向兼容性分析与本地构建补丁的技术学习记录，不包含任何商业用途或变现行为。
+2. 原版 `myDV` 应用并未以开源许可证授权二次开发或重打包分发（参见上游作者在 Issue #1 中的声明）。请勿将原包二进制/反编译资产或重打包 APK 用于商业用途或公开二次分发；相关应用资产、服务接口及内容权利均归各自原权利人所有。

@@ -1,6 +1,6 @@
 # myDV V2.0 光标增强 — 交接简报（2026-11-10 凌晨）
 
-> 原始对话记录（50MB jsonl，Claude Code 会话）：`/Users/jiangyou/.claude/projects/-Users-jiangyou/fa61d6a1-871c-4d81-81e4-30eb5dffa5f6.jsonl`
+> 原始对话记录（50MB jsonl，Claude Code 会话）：`<本机 Claude 会话记录，未入库>`
 > 本简报浓缩了全部关键结论，接手方读这份即可，不必啃原始记录。
 
 ## 一、任务
@@ -12,10 +12,10 @@
 
 ## 二、工程与构建
 
-- 工程：`~/.gemini/antigravity/scratch/myDV/`（apktool/smali 二开，抖音TV版 myDV，包名 com.github.mytv.dv，基于官方 1.0.5）
+- 工程：`<本地主工程目录>`（apktool/smali 二开，抖音TV版 myDV，包名 com.github.mytv.dv，基于官方 1.0.5）
 - 构建：`bash scripts/build.sh`（一键编译+签名；密钥 `~/.mydv-signing/mydv-release-v2.jks`，密码在 `~/.mydv-signing/mydv.pass`，0600）
-- 设备：酷开C10 投影仪 `adb connect 192.168.101.7:5555`（已连）
-- 导航配方（验证过两次）：force-stop → `monkey -p com.github.mytv.dv -c android.intent.category.LAUNCHER 1` → sleep 9 → MENU(82) → sleep 1.2 → RIGHT(22)×3（0.6s 间隔）→ ENTER(23) → sleep 4 → 落在用户「羊羽」个人页作品 tab
+- 设备：酷开C10 投影仪 `adb connect <DEVICE_IP>:5555`（已连）
+- 导航配方（验证过两次）：force-stop → `monkey -p com.github.mytv.dv -c android.intent.category.LAUNCHER 1` → sleep 9 → MENU(82) → sleep 1.2 → RIGHT(22)×3（0.6s 间隔）→ ENTER(23) → sleep 4 → 落在用户「<账号昵称>」个人页作品 tab
 - 键码：UP=19 DOWN=20 LEFT=21 RIGHT=22 ENTER=23 MENU=82 BACK=4
 
 ## 三、已确认的事实（勿重复踩坑）
@@ -34,7 +34,7 @@
 
 ## 三点五、codex 静态分析结论（已验收，2026-11-10 00:40）
 
-> codex 派单（只读）产出，总管已核验插入点原文。原始过程日志：`~/.zongguan/logs/20261110-003057-81082-codex.log`
+> codex 派单（只读）产出，总管已核验插入点原文。原始过程日志：`<本机分析日志，未入库>`
 
 1. **「喜欢/收藏」与「作品」共用 b1/e e=7 分支**（smali/b1/e.smali:1473-2836）——与实机探针吻合（切入「喜欢」时 BJENT/BENT 输出，Z0D×0 不矛盾：b.j 有 z0 分发器之外的直接调用路径）。
 2. **「变暗」效果根因 = Material Ripple 聚焦态**：`smali/a1/b.smali:104-112` toString 实证 `RippleAlpha(draggedAlpha=0.16, focusedAlpha=0.1, hoveredAlpha=0.08, pressedAlpha=0.1)`——用户看到的变暗就是 focusedAlpha=0.1 的 ripple，确实弱。
@@ -43,16 +43,16 @@
 
 ## 四、还欠什么
 
-1. 定位「喜欢/收藏」子 tab 列表的真实渲染链（「变暗」效果在哪个方法）——**最新进展（00:35 左右）**：焦点链已打通：顶栏展开时按 DOWN = 收起顶栏+焦点落子标签行「作品」（放大+粉底可见）→ RIGHT×1 = 焦点移「喜欢」→ ENTER = 成功切入「喜欢」列表（网格整体换内容，s4→s5 diff 102 万像素）。切入瞬间探针仅 BENT×2 + BJENT×2 输出（Z0D/E2 系列/I2/CardTrace 全零）→ **「喜欢」列表渲染不走 z0、不走 e2.*、不走 i2，走的是 b.e/b.j 附近（BENT/BJENT 探针所在地）**。设备现停在「喜欢」tab、焦点仍在子标签行，下一步该按 DOWN 进网格做方向键 A/B。截图 /tmp/like_s0~s5.png。注意：两轮 logcat 均已停，需重开 `adb -s 192.168.101.7:5555 logcat -T 1`。
+1. 定位「喜欢/收藏」子 tab 列表的真实渲染链（「变暗」效果在哪个方法）——**最新进展（00:35 左右）**：焦点链已打通：顶栏展开时按 DOWN = 收起顶栏+焦点落子标签行「作品」（放大+粉底可见）→ RIGHT×1 = 焦点移「喜欢」→ ENTER = 成功切入「喜欢」列表（网格整体换内容，s4→s5 diff 102 万像素）。切入瞬间探针仅 BENT×2 + BJENT×2 输出（Z0D/E2 系列/I2/CardTrace 全零）→ **「喜欢」列表渲染不走 z0、不走 e2.*、不走 i2，走的是 b.e/b.j 附近（BENT/BJENT 探针所在地）**。设备现停在「喜欢」tab、焦点仍在子标签行，下一步该按 DOWN 进网格做方向键 A/B。截图 /tmp/like_s0~s5.png。注意：两轮 logcat 均已停，需重开 `adb -s <DEVICE_IP>:5555 logcat -T 1`。
 2. 移植 e2.i 焦点模式（scale≈1.12 + 白粗边框 6dp）到目标列表 item；若作品 grid 也要修，可能还得补 focusable。
 3. 清理全部探针（`git diff` 可查，tag 名清单：BENT/BIENT/BJENT/E2CENT/E2LENT/E2MENT/Z0D/E2P×8/E2KENT/E2F/I2F/I2D/I2DF/17个z2霰弹/CardTrace/D0TAB/KFEED/VGATE/D4PLR/M2SET）。
 4. 杀掉 nohup logcat（**pid 79217**，写 /tmp/mydv_probe_nav2.log）。
-5. 构建 V2.0 → 装机像素验证 → versionName 升级 → commit（结尾加 `Co-Authored-By: Claude Code <noreply@anthropic.com>`）→ tag v2.0 + push → APK 备份 `~/Downloads/MYDV_backup/`。
+5. 构建 V2.0 → 装机像素验证 → versionName 升级 → commit（结尾加 `Co-Authored-By: Claude Code <noreply@anthropic.com>`）→ tag v2.0 + push → APK 备份 `<本地备份目录>/`。
 6. 待用户拍板（勿自作主张）：①GitHub Release v1.0.5-mod2 换新 APK；②历史 Cookie filter-repo 强推。
 
 ## 五、红线
 
-- 密码/key/客户真名不进任何简报；旧签名密钥+历史 Cookie 备份 `~/Downloads/MYDV_backup/myDV_pre-cleanup_2026-11-09/` 勿外传。
+- 密码/key/客户真名不进任何简报；旧签名密钥+历史 Cookie 备份 `<本地归档备份目录>/` 勿外传。
 - 对外发布（GitHub Release/强推）必须先问用户。
 - smali 插桩规矩：插在方法入口无条件位置、用死寄存器、const-string 只能 v0-v15、return-object 用于引用、别按类名猜归属。
 
@@ -60,4 +60,4 @@
 
 - 截图：/tmp/like_s0~s3.png（s2=顶栏展开、s3=按DOWN后）、/tmp/ab_A/ab_B.png（右键A/B，零差异）
 - logcat：/tmp/mydv_probe_nav2.log（探针输出都在里面）
-- 工程记忆：`~/.claude/projects/-Users-jiangyou/memory/mydv-mod-project.md`（全史）
+- 工程记忆：`<本机工程记忆文件，未入库>`（全史）

@@ -173,14 +173,11 @@ def test_douyin(cookie_str: str = ""):
             data = checked_json(res)
             print(f"JSON 根字段: {list(data.keys())}")
             user = data.get("user", {})
-            nickname = user.get("nickname", "未知")
             sec_user_id = user.get("sec_uid", "")
             user_id = user.get("uid", "")
             if not sec_user_id or not user_id:
                 raise ValueError("个人信息缺少 sec_uid 或 uid")
-            print(f"成功获取登录用户: 【{nickname}】")
-            print(f"sec_user_id: {sec_user_id}")
-            print(f"user_id: {user_id}")
+            print("成功获取登录用户信息 (身份标识已脱敏)")
         except (ValueError, TypeError, AttributeError):
             raise ValueError("个人信息响应无效，停止喜欢和收藏测试") from None
 

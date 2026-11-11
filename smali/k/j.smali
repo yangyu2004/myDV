@@ -1394,22 +1394,6 @@
 .method public final dispatchKeyEvent(Landroid/view/KeyEvent;)Z
     .locals 5
 
-    new-instance v0, Ljava/lang/StringBuilder;
-    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
-    const-string v1, "keyCode="
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
-    move-result v1
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-    const-string v1, ", action="
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I
-    move-result v1
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-    move-result-object v0
-    const-string v1, "KeyDispatch"
-    invoke-static {v1, v0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
     move-result v0
@@ -1423,10 +1407,7 @@
     if-nez v0, :cond_menu_consumed
 
     sget-object v0, Lcom/github/mytv/dv/MainActivity;->F:Lq5/g;
-    const-string v1, "KeyDispatch"
     if-nez v0, :cond_f_not_null
-    const-string v2, "MENU pressed but MainActivity.F is null!"
-    invoke-static {v1, v2}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
     goto :cond_menu_consumed
 
 :cond_f_not_null
@@ -1440,13 +1421,14 @@
     if-eqz v1, :cond_menu_open
     invoke-virtual {v1}, Ljava/lang/Boolean;->booleanValue()Z
     move-result v1
+    if-eqz v1, :cond_menu_open
+    iget-boolean v1, v0, Lq5/h;->menuFocused:Z
     if-nez v1, :cond_menu_close
     goto :cond_menu_open
 
 :cond_menu_close
-    const-string v1, "KeyDispatch"
-    const-string v2, "Closing drawer via MENU"
-    invoke-static {v1, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+    const/4 v2, 0x0
+    iput-boolean v2, v0, Lq5/h;->menuFocused:Z
     iget-object v0, v0, Lq5/h;->e:Li7/g0;
     sget-object v1, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
     const/4 v2, 0x0
@@ -1454,9 +1436,6 @@
     goto :cond_menu_consumed
 
 :cond_menu_open
-    const-string v1, "KeyDispatch"
-    const-string v2, "Opening drawer via MENU f()"
-    invoke-static {v1, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     invoke-virtual {v0}, Lq5/h;->f()V
 
 :cond_menu_consumed
@@ -1464,7 +1443,11 @@
     return v0
 
 :cond_check_drawer
-    # 2. 检查抽屉是否处于打开状态
+    # 2. 仅在当前Activity持有窗口焦点且用户主动按菜单键进入顶栏导航(menuFocused=true)时拦截按键
+    invoke-virtual {p0}, Landroid/app/Activity;->hasWindowFocus()Z
+    move-result v1
+    if-eqz v1, :cond_orig
+
     sget-object v1, Lcom/github/mytv/dv/MainActivity;->F:Lq5/g;
     if-eqz v1, :cond_orig
 
@@ -1475,18 +1458,23 @@
     invoke-virtual {v2}, Li7/g0;->getValue()Ljava/lang/Object;
     move-result-object v2
     check-cast v2, Ljava/lang/Boolean;
-    if-eqz v2, :cond_orig
+    if-eqz v2, :cond_reset_menu_orig
     invoke-virtual {v2}, Ljava/lang/Boolean;->booleanValue()Z
     move-result v2
-    if-nez v2, :cond_drawer_open
+    if-eqz v2, :cond_reset_menu_orig
+
+    iget-boolean v2, v1, Lq5/h;->menuFocused:Z
+    if-eqz v2, :cond_orig
+    goto :cond_drawer_open
+
+:cond_reset_menu_orig
+    const/4 v2, 0x0
+    iput-boolean v2, v1, Lq5/h;->menuFocused:Z
     goto :cond_orig
 
 :cond_drawer_open
-    const-string v3, "KeyDispatch"
-    const-string v4, "Drawer is open! Handling key in drawer"
-    invoke-static {v3, v4}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
-    # 抽屉处于打开状态，检查是否是方向键或确定键
+    # 主动菜单导航态下，检查方向键与确认/返回键
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I
     move-result v2
 
@@ -1494,6 +1482,8 @@
     const/4 v3, 0x4
     if-ne v0, v3, :cond_drawer_left
     if-nez v2, :cond_drawer_consumed
+    const/4 v3, 0x0
+    iput-boolean v3, v1, Lq5/h;->menuFocused:Z
     iget-object v0, v1, Lq5/h;->e:Li7/g0;
     sget-object v1, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
     const/4 v2, 0x0
@@ -1505,9 +1495,6 @@
     const/16 v3, 0x15
     if-ne v0, v3, :cond_drawer_right
     if-nez v2, :cond_drawer_consumed
-    const-string v0, "KeyDispatch"
-    const-string v2, "Drawer LEFT pressed, navigating tab"
-    invoke-static {v0, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     iget-object v0, v1, Lq5/h;->b:Li7/g0;
     invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
     move-result-object v0
@@ -1517,7 +1504,8 @@
     move-result v0
     if-lez v0, :cond_drawer_consumed
     add-int/lit8 v0, v0, -0x1
-    sget-object v2, Lq5/l;->j:[Lq5/l;
+    invoke-static {}, Lq5/l;->values()[Lq5/l;
+    move-result-object v2
     aget-object v0, v2, v0
     invoke-virtual {v1, v0}, Lq5/h;->e(Lq5/l;)V
     goto :cond_drawer_consumed
@@ -1527,9 +1515,6 @@
     const/16 v3, 0x16
     if-ne v0, v3, :cond_drawer_select
     if-nez v2, :cond_drawer_consumed
-    const-string v0, "KeyDispatch"
-    const-string v2, "Drawer RIGHT pressed, navigating tab"
-    invoke-static {v0, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     iget-object v0, v1, Lq5/h;->b:Li7/g0;
     invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
     move-result-object v0
@@ -1537,10 +1522,12 @@
     if-eqz v0, :cond_drawer_consumed
     invoke-virtual {v0}, Lq5/l;->ordinal()I
     move-result v0
-    const/4 v3, 0x4
+    invoke-static {}, Lq5/l;->values()[Lq5/l;
+    move-result-object v2
+    array-length v3, v2
+    add-int/lit8 v3, v3, -0x1
     if-ge v0, v3, :cond_drawer_consumed
     add-int/lit8 v0, v0, 0x1
-    sget-object v2, Lq5/l;->j:[Lq5/l;
     aget-object v0, v2, v0
     invoke-virtual {v1, v0}, Lq5/h;->e(Lq5/l;)V
     goto :cond_drawer_consumed
@@ -1556,6 +1543,8 @@
 
 :cond_do_close
     if-nez v2, :cond_drawer_consumed
+    const/4 v3, 0x0
+    iput-boolean v3, v1, Lq5/h;->menuFocused:Z
     iget-object v0, v1, Lq5/h;->e:Li7/g0;
     sget-object v1, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
     const/4 v2, 0x0
@@ -4330,7 +4319,7 @@
     return-object v0
 .end method
 
-.method public final onDestroy()V
+.method public onDestroy()V
     .locals 1
 
     .line 1

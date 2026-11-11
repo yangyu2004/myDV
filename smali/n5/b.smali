@@ -6559,52 +6559,42 @@
     .line 185
     if-eqz v1, :cond_7
 
-    .line 186
-    .line 187
-    const/16 p2, 0x3
+    # MOD: 他人主页隐藏「收藏」(Ln5/i1;->h),仅展示[作品,喜欢,关注],防串用登录者私人收藏流
+    const/4 v0, 0x3
 
-    .line 188
-    .line 189
-    new-array v0, v8, [Ln5/i1;
+    new-array v0, v0, [Ln5/i1;
 
-    .line 190
-    .line 191
     aput-object v3, v0, v11
 
-    .line 192
-    .line 193
     sget-object v3, Ln5/i1;->g:Ln5/i1;
 
-    .line 194
-    .line 195
     aput-object v3, v0, v10
 
-    .line 196
-    .line 197
-    sget-object v3, Ln5/i1;->h:Ln5/i1;
-
-    .line 198
-    .line 199
-    aput-object v3, v0, v9
-
-    .line 200
-    .line 201
     sget-object v3, Ln5/i1;->i:Ln5/i1;
 
-    .line 202
-    .line 203
-    aput-object v3, v0, p2
+    aput-object v3, v0, v9
 
-    .line 204
-    .line 205
     invoke-static {v0}, Lw6/a;->M([Ljava/lang/Object;)Ljava/util/List;
 
-    .line 206
-    .line 207
-    .line 208
     move-result-object v0
 
-    .line 209
+    invoke-interface {v4}, Lf1/a3;->getValue()Ljava/lang/Object;
+
+    move-result-object v3
+
+    sget-object v15, Ln5/i1;->h:Ln5/i1;
+
+    if-ne v3, v15, :cond_keep_other_subtab
+
+    sget-object v3, Ln5/i1;->f:Ln5/i1;
+
+    invoke-interface {v4, v3}, Lf1/f1;->setValue(Ljava/lang/Object;)V
+
+    :cond_keep_other_subtab
+    sget-object v15, Lf1/o;->a:Lf1/h;
+
+    const/16 p2, 0x3
+
     :goto_7
     move-object/from16 v32, v0
 

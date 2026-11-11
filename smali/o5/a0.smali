@@ -6704,62 +6704,6 @@
     .line 181
     move-result-object p2
 
-    .line 182
-    new-instance v3, Ljava/lang/StringBuilder;
-
-    .line 183
-    .line 184
-    invoke-direct {v3, v2}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    .line 185
-    .line 186
-    .line 187
-    invoke-virtual {v3, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 188
-    .line 189
-    .line 190
-    const-string p1, ", startTime="
-
-    .line 191
-    .line 192
-    invoke-virtual {v3, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 193
-    .line 194
-    .line 195
-    invoke-virtual {v3, p3, p4}, Ljava/lang/StringBuilder;->append(J)Ljava/lang/StringBuilder;
-
-    .line 196
-    .line 197
-    .line 198
-    const-string p1, ", endTime="
-
-    .line 199
-    .line 200
-    invoke-virtual {v3, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 201
-    .line 202
-    .line 203
-    move-wide v8, p5
-
-    .line 204
-    invoke-virtual {v3, v8, v9}, Ljava/lang/StringBuilder;->append(J)Ljava/lang/StringBuilder;
-
-    .line 205
-    .line 206
-    .line 207
-    invoke-virtual {v3}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    .line 208
-    .line 209
-    .line 210
-    move-result-object p1
-
-    .line 211
-    invoke-static {v6, p1}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
     .line 212
     .line 213
     .line 214
@@ -6826,32 +6770,6 @@
     :try_start_2
     check-cast v0, Ljava/lang/String;
 
-    .line 239
-    .line 240
-    const/16 p2, 0x1f4
-
-    .line 241
-    .line 242
-    invoke-static {p2, v0}, Lc7/m;->x0(ILjava/lang/String;)Ljava/lang/String;
-
-    .line 243
-    .line 244
-    .line 245
-    move-result-object p2
-
-    .line 246
-    invoke-virtual {v1, p2}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
-
-    .line 247
-    .line 248
-    .line 249
-    move-result-object p2
-
-    .line 250
-    invoke-static {v6, p2}, Landroid/util/Log;->d(Ljava/lang/String;Ljava/lang/String;)I
-
-    .line 251
-    .line 252
     .line 253
     iget-object p1, p1, Lo5/a0;->b:Lt7/j;
 
@@ -8731,14 +8649,14 @@
     return-object p2
 .end method
 
-.method public final u(Ljava/lang/String;Ljava/lang/String;IILl6/c;)Ljava/lang/Object;
-    .locals 9
+.method public final u(Ljava/lang/String;Ljava/lang/String;JIILl6/c;)Ljava/lang/Object;
+    .locals 8
 
-    instance-of v0, p5, Lo5/r;
+    instance-of v0, p7, Lo5/r;
 
     if-eqz v0, :cond_0
 
-    move-object v0, p5
+    move-object v0, p7
 
     check-cast v0, Lo5/r;
 
@@ -8762,12 +8680,12 @@
     :cond_0
     new-instance v0, Lo5/r;
 
-    invoke-direct {v0, p0, p5}, Lo5/r;-><init>(Lo5/a0;Ll6/c;)V
+    invoke-direct {v0, p0, p7}, Lo5/r;-><init>(Lo5/a0;Ll6/c;)V
 
     goto :goto_0
 
     :goto_1
-    iget-object p5, v7, Lo5/r;->f:Ljava/lang/Object;
+    iget-object v6, v7, Lo5/r;->f:Ljava/lang/Object;
 
     iget v0, v7, Lo5/r;->h:I
 
@@ -8780,7 +8698,7 @@
     iget-object p1, v7, Lo5/r;->e:Lo5/a0;
 
     :try_start_0
-    invoke-static {p5}, Lf6/a;->e(Ljava/lang/Object;)V
+    invoke-static {v6}, Lf6/a;->e(Ljava/lang/Object;)V
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
@@ -8803,12 +8721,12 @@
     return-object p1
 
     :cond_2
-    invoke-static {p5}, Lf6/a;->e(Ljava/lang/Object;)V
+    invoke-static {v6}, Lf6/a;->e(Ljava/lang/Object;)V
 
     :try_start_1
-    sget-object p5, Lo5/a0;->Companion:Lo5/e;
+    sget-object v0, Lo5/a0;->Companion:Lo5/e;
 
-    invoke-virtual {p5}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+    invoke-virtual {v0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
 
     invoke-static {}, Lo5/e;->a()Ljava/util/LinkedHashMap;
 
@@ -8820,73 +8738,73 @@
 
     move-result-object v3
 
-    const-string p5, "cursor"
+    const-string v0, "cursor"
 
-    invoke-static {p3}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;
+    invoke-static {p3, p4}, Ljava/lang/String;->valueOf(J)Ljava/lang/String;
 
-    move-result-object p3
+    move-result-object v4
 
-    invoke-interface {v3, p5, p3}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    invoke-interface {v3, v0, v4}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 
-    const-string p5, "count"
+    const-string v0, "count"
 
-    invoke-static {p4}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;
+    invoke-static {p6}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;
 
-    move-result-object p4
+    move-result-object v4
 
-    invoke-interface {v3, p5, p4}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    invoke-interface {v3, v0, v4}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 
-    const-string p5, "offset"
+    const-string v0, "offset"
 
-    invoke-interface {v3, p5, p3}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    invoke-static {p5}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;
 
-    const-string p5, "source_type"
+    move-result-object v4
 
-    const-string p3, "1"
+    invoke-interface {v3, v0, v4}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 
-    invoke-interface {v3, p5, p3}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    const-string v0, "source_type"
 
-    const-string p5, "is_top"
+    const-string v4, "1"
 
-    invoke-interface {v3, p5, p3}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    invoke-interface {v3, v0, v4}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+
+    const-string v0, "is_top"
+
+    invoke-interface {v3, v0, v4}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 
     if-eqz p1, :cond_no_uid
 
-    const-string p5, "user_id"
+    const-string v0, "user_id"
 
-    invoke-interface {v3, p5, p1}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    invoke-interface {v3, v0, p1}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 
     :cond_no_uid
     if-eqz p2, :cond_no_secuid
 
-    const-string p5, "sec_user_id"
+    const-string v0, "sec_user_id"
 
-    invoke-interface {v3, p5, p2}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    invoke-interface {v3, v0, p2}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 
     :cond_no_secuid
-    const-string p3, "/aweme/v1/web/aweme/listcollection/"
-
-    const-string p4, "https://www.douyin.com"
-
     iput-object p0, v7, Lo5/r;->e:Lo5/a0;
 
     iput v1, v7, Lo5/r;->h:I
 
     move-object v0, p0
 
-    move-object v1, p3
+    const-string v1, "/aweme/v1/web/aweme/listcollection/"
 
-    move-object v4, p4
+    const-string v4, "https://www.douyin.com"
 
     move-object v5, v7
 
     invoke-virtual/range {v0 .. v5}, Lo5/a0;->j(Ljava/lang/String;Ljava/util/LinkedHashMap;Ljava/util/Map;Ljava/lang/String;Ll6/c;)Ljava/lang/Object;
 
-    move-result-object p5
+    move-result-object v6
 
     sget-object p1, Lk6/a;->e:Lk6/a;
 
-    if-ne p5, p1, :cond_3
+    if-ne v6, p1, :cond_3
 
     return-object p1
 
@@ -8894,7 +8812,7 @@
     move-object p1, p0
 
     :goto_2
-    check-cast p5, Ljava/lang/String;
+    check-cast v6, Ljava/lang/String;
 
     iget-object p1, p1, Lo5/a0;->b:Lt7/j;
 
@@ -8908,7 +8826,7 @@
 
     check-cast p2, Lkotlinx/serialization/KSerializer;
 
-    invoke-virtual {p1, p5, p2}, Lt7/c;->a(Ljava/lang/String;Lkotlinx/serialization/KSerializer;)Ljava/lang/Object;
+    invoke-virtual {p1, v6, p2}, Lt7/c;->a(Ljava/lang/String;Lkotlinx/serialization/KSerializer;)Ljava/lang/Object;
 
     move-result-object p1
 

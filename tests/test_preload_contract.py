@@ -125,18 +125,50 @@ class PreloadContractTests(unittest.TestCase):
         cases = ((['first-cdn', 'https://douyin.com/play'], 'https://douyin.com/play'),
                  (['first-cdn', 'https://douyin.com/douyinvod'], 'first-cdn'),
                  ([None, 'https://douyin.com/play'], 'https://douyin.com/play'),
+                 ([None, 'second-cdn'], 'second-cdn'),
                  (['first-cdn', 'second-cdn'], 'first-cdn'), ([], None), (None, None))
         for urls, expected in cases:
             with self.subTest(urls=urls):
                 self.assertEqual(select_url(video(urls), 'auto'), expected)
                 self.assertEqual(select_url(video(['default-url'], [bitrate('720', urls)]), '720p'),
                                  expected if urls else 'default-url')
+        self.assertIsNone(select_url(video([None, None]), 'auto'))
 
     def test_public_entry_delegates_inside_exception_handler(self):
         method = SOURCE.read_text().split('.method public static getPlayUrl(', 1)[1].split('.end method', 1)[0]
         self.assertEqual(method.count('->selectUrlByQuality('), 1)
         self.assertNotIn('->getPlayAddr(', method)
         self.assertIn('.catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0}', method)
+
+    def test_set_preload_count_uses_editor_descriptor_and_updates_state_flow(self):
+        d0_source = (ROOT / 'smali/o5/d0.smali').read_text()
+        method = d0_source.split('.method public static setPreloadCount(I)V', 1)[1].split('.end method', 1)[0]
+        self.assertNotIn('SharedPreferences;->edit()Landroid/content/SharedPreferences;', method)
+        self.assertNotIn('SharedPreferences;->putInt(', method)
+        self.assertNotIn('SharedPreferences;->apply()V', method)
+        self.assertIn('SharedPreferences;->edit()Landroid/content/SharedPreferences$Editor;', method)
+        self.assertIn('SharedPreferences$Editor;->putInt(Ljava/lang/String;I)Landroid/content/SharedPreferences$Editor;', method)
+        self.assertIn('SharedPreferences$Editor;->apply()V', method)
+        self.assertIn('Lo5/d0;->d:Li7/g0;', method)
+
+        u1_source = (ROOT / 'smali/n5/u1.smali').read_text()
+        self.assertNotIn('sget-object v4, Lq5/s;->j:[Lq5/s;', u1_source)
+        self.assertIn('invoke-static {}, Lq5/s;->values()[Lq5/s;', u1_source)
+        self.assertIn('Lo5/d0;->d:Li7/g0;', u1_source)
+        self.assertIn('Lf1/v;->m(Li7/e0;Lf1/p;)Lf1/f1;', u1_source)
+
+    def test_preload_window_cancellation_and_cache_resilience(self):
+        helper_source = SOURCE.read_text()
+        task_source = (ROOT / 'smali/com/github/mytv/dv/helper/VideoPreloadHelper$1.smali').read_text()
+        factory_method = helper_source.split(
+            '.method public static getCacheDataSourceFactory(Landroidx/media3/datasource/DataSource$Factory;)', 1
+        )[1].split('.end method', 1)[0]
+        self.assertIn('const/4 v2, 0x3', factory_method)
+        self.assertIn('setFlags(I)', factory_method)
+        self.assertIn('sPendingList:Ljava/util/List;', factory_method)
+        self.assertIn('cancelOutOfWindowTasks(', helper_source)
+        self.assertIn('CacheWriter;->cancel()V', task_source)
+        self.assertIn('Future;->cancel(Z)Z', task_source)
 
 
 if __name__ == '__main__':

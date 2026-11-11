@@ -2,9 +2,9 @@
 
 ## 一、核心结论与交付物
 
-1. **补丁文件**：`docs/v2.0-focus-cursor.patch`（可由 ChatGPT 或主线一键 `git apply`）。
-2. **构建产物**：`dist/myDV-v1.0.5-mod2.apk`（在 `myDV_ag_exp/dist/` 下，已签名，已推送到酷开 C10 投影仪实测通过）。
-3. **主线隔离原则遵从**：原工程 `~/.gemini/antigravity/scratch/myDV/` 未修改任何 smali 代码，所有实验和测试均在独立副本 `myDV_ag_exp/` 完成。
+1. **补丁文件**：原 `docs/v2.0-focus-cursor.patch` 已合入主线 smali，补丁文件已删除。
+2. **构建产物**：`dist/myDV-v1.0.5-mod2.apk`（在 `<实验副本>/dist/` 下，已签名，已推送到酷开 C10 投影仪实测通过）。
+3. **主线隔离原则遵从**：原工程 `<本地主工程目录>` 未修改任何 smali 代码，所有实验和测试均在独立副本 `<实验副本>/` 完成。
 
 ---
 
@@ -40,7 +40,7 @@
 
 ---
 
-## 四、投影仪（192.168.101.7:5555）实机自测结果
+## 四、投影仪（<DEVICE_IP>:5555）实机自测结果
 
 通过 ADB 自动化测试脚本，在真实酷开 C10 投影仪上完成了全链路自测验证：
 
@@ -66,6 +66,6 @@
 
 在 `myDV` 根目录下执行：
 ```bash
-git apply docs/v2.0-focus-cursor.patch
+# 补丁已合入主线，直接构建即可
 bash scripts/build.sh
 ```

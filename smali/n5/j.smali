@@ -36,7 +36,7 @@
 
 # virtual methods
 .method public final invoke()Ljava/lang/Object;
-    .locals 2
+    .locals 3
 
     .line 1
     iget v0, p0, Ln5/j;->e:I
@@ -138,11 +138,18 @@
 
     .line 49
     .line 50
-    iget-object v0, v0, Lq5/h;->d:Lq5/l;
+    iget-object v2, v0, Lq5/h;->d:Lq5/l;
 
-    .line 51
-    .line 52
-    invoke-virtual {v1, v0}, Li7/g0;->h(Ljava/lang/Object;)V
+    const/4 p0, 0x0
+
+    iput-object p0, v0, Lq5/h;->d:Lq5/l;
+
+    if-nez v2, :cond_j_has_profile_src
+
+    sget-object v2, Lq5/l;->h:Lq5/l;
+
+    :cond_j_has_profile_src
+    invoke-virtual {v1, v2}, Li7/g0;->h(Ljava/lang/Object;)V
 
     .line 53
     .line 54

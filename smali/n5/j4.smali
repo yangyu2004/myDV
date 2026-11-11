@@ -441,7 +441,7 @@
     .line 194
     invoke-direct {v13, v12}, Landroidx/media3/exoplayer/ExoPlayer$Builder;-><init>(Landroid/content/Context;)V
 
-    invoke-static {v12}, Lcom/github/mytv/dv/helper/VideoPreloadHelper;->initCache(Landroid/content/Context;)V
+    invoke-static {v12}, Lcom/github/mytv/dv/helper/VideoPreloadHelper;->initCacheAsync(Landroid/content/Context;)V
 
     .line 195
     .line 196

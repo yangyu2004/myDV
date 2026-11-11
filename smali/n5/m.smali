@@ -87,8 +87,13 @@
 
     invoke-virtual {v1}, Lq5/k;->k()V
     iget-object v1, v0, Lq5/h;->b:Li7/g0;
-    iget-object v0, v0, Lq5/h;->d:Lq5/l;
-    invoke-virtual {v1, v0}, Li7/g0;->h(Ljava/lang/Object;)V
+    iget-object v2, v0, Lq5/h;->d:Lq5/l;
+    const/4 v3, 0x0
+    iput-object v3, v0, Lq5/h;->d:Lq5/l;
+    if-nez v2, :cond_has_profile_src
+    sget-object v2, Lq5/l;->h:Lq5/l;
+:cond_has_profile_src
+    invoke-virtual {v1, v2}, Li7/g0;->h(Ljava/lang/Object;)V
     goto :goto_2
 
 :cond_check_drawer
@@ -100,9 +105,10 @@
     move-result v1
     if-eqz v1, :cond_check_tab
 
+    const/4 v4, 0x0
+    iput-boolean v4, v0, Lq5/h;->menuFocused:Z
     iget-object v1, v0, Lq5/h;->e:Li7/g0;
     sget-object v3, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
-    const/4 v4, 0x0
     invoke-virtual {v1, v4, v3}, Li7/g0;->i(Ljava/lang/Object;Ljava/lang/Object;)Z
     iget-object v1, p0, Ln5/m;->h:Lf1/f1;
     invoke-interface {v1, v3}, Lf1/f1;->setValue(Ljava/lang/Object;)V
@@ -119,13 +125,13 @@
     goto :goto_2
 
 :cond_check_exit
-    # MOD: FEED 上若有记录的来源页,先回来源页并清除记录(不再双击退出)
-    iget-object v3, v0, Lq5/h;->d:Lq5/l;
+    # MOD: FEED 上优先消费 prevTabBeforeFeed 退回博主主页/收藏/搜索等(允许退回 PROFILE 且不清空 h.d)
+    iget-object v3, v0, Lq5/h;->prevTabBeforeFeed:Lq5/l;
     if-eqz v3, :cond_exit_orig
+    const/4 v4, 0x0
+    iput-object v4, v0, Lq5/h;->prevTabBeforeFeed:Lq5/l;
     iget-object v4, v0, Lq5/h;->b:Li7/g0;
     invoke-virtual {v4, v3}, Li7/g0;->h(Ljava/lang/Object;)V
-    const/4 v3, 0x0
-    iput-object v3, v0, Lq5/h;->d:Lq5/l;
     goto :goto_2
 
 :cond_exit_orig

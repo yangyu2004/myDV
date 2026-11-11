@@ -443,69 +443,24 @@
     :cond_4
     new-instance v1, Ljava/lang/Exception;
 
-    .line 142
-    .line 143
     invoke-virtual {p1}, Lokhttp3/Response;->code()I
 
-    .line 144
-    .line 145
-    .line 146
     move-result v3
 
-    .line 147
-    const/16 v4, 0x12c
-
-    .line 148
-    .line 149
-    invoke-static {v4, v2}, Lc7/m;->x0(ILjava/lang/String;)Ljava/lang/String;
-
-    .line 150
-    .line 151
-    .line 152
-    move-result-object v2
-
-    .line 153
     new-instance v4, Ljava/lang/StringBuilder;
 
-    .line 154
-    .line 155
+    const-string v0, "HTTP "
+
     invoke-direct {v4, v0}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
 
-    .line 156
-    .line 157
-    .line 158
     invoke-virtual {v4, v3}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
 
-    .line 159
-    .line 160
-    .line 161
-    const-string v0, ": "
-
-    .line 162
-    .line 163
-    invoke-virtual {v4, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 164
-    .line 165
-    .line 166
-    invoke-virtual {v4, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    .line 167
-    .line 168
-    .line 169
     invoke-virtual {v4}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
 
-    .line 170
-    .line 171
-    .line 172
     move-result-object v0
 
-    .line 173
     invoke-direct {v1, v0}, Ljava/lang/Exception;-><init>(Ljava/lang/String;)V
 
-    .line 174
-    .line 175
-    .line 176
     throw v1
     :try_end_1
     .catchall {:try_start_1 .. :try_end_1} :catchall_0

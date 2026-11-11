@@ -12,10 +12,6 @@
 
 .field public h:I
 
-.field public i:I
-
-.field public j:I
-
 
 # direct methods
 .method public constructor <init>(Lo5/a0;Ll6/c;)V
@@ -37,7 +33,7 @@
 
 # virtual methods
 .method public final invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
-    .locals 6
+    .locals 8
 
     .line 1
     iput-object p1, p0, Lo5/r;->f:Ljava/lang/Object;
@@ -59,26 +55,21 @@
 
     .line 9
     .line 10
-    const/4 v3, 0x0
-
-    .line 11
-    const/4 v4, 0x0
-
-    .line 12
     iget-object v0, p0, Lo5/r;->g:Lo5/a0;
 
-    .line 13
-    .line 14
     const/4 v1, 0x0
 
-    .line 15
     const/4 v2, 0x0
 
-    .line 16
-    move-object v5, p0
+    const-wide/16 v3, 0x0
 
-    .line 17
-    invoke-virtual/range {v0 .. v5}, Lo5/a0;->u(Ljava/lang/String;Ljava/lang/String;IILl6/c;)Ljava/lang/Object;
+    const/4 v5, 0x0
+
+    const/4 v6, 0x0
+
+    move-object v7, p0
+
+    invoke-virtual/range {v0 .. v7}, Lo5/a0;->u(Ljava/lang/String;Ljava/lang/String;JIILl6/c;)Ljava/lang/Object;
 
     .line 18
     .line 19

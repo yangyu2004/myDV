@@ -6,6 +6,8 @@
 # static fields
 .field public static modKeepSource:Z
 
+.field public static modKeepFeedSource:Z
+
 
 # instance fields
 .field public final b:Li7/g0;
@@ -13,6 +15,10 @@
 .field public final c:Li7/s;
 
 .field public d:Lq5/l;
+
+.field public prevTabBeforeFeed:Lq5/l;
+
+.field public menuFocused:Z
 
 .field public final e:Li7/g0;
 
@@ -66,6 +72,8 @@
 
     .line 18
     .line 19
+    const/4 v0, 0x0
+
     iput-object v0, p0, Lq5/h;->d:Lq5/l;
 
     .line 20
@@ -168,30 +176,30 @@
 .method public final e(Lq5/l;)V
     .locals 2
 
-    # MOD: 一次性来源保留标志(f/g点视频/用户前置位);否则切到非FEED页清空来源记录,防返回串页
+    # MOD: 拆分点视频进FEED来源(prevTabBeforeFeed)与进他人主页来源(d),按独立一次性标志保护
+    sget-boolean v0, Lq5/h;->modKeepFeedSource:Z
+
+    const/4 v1, 0x0
+
+    if-eqz v0, :cond_check_keep_profile
+
+    sput-boolean v1, Lq5/h;->modKeepFeedSource:Z
+
+    goto :mod_e_start
+
+    :cond_check_keep_profile
+    iput-object v1, p0, Lq5/h;->prevTabBeforeFeed:Lq5/l;
+
     sget-boolean v0, Lq5/h;->modKeepSource:Z
 
     if-eqz v0, :mod_do_clean
 
-    const/4 v0, 0x0
-
-    sput-boolean v0, Lq5/h;->modKeepSource:Z
+    sput-boolean v1, Lq5/h;->modKeepSource:Z
 
     goto :mod_e_start
 
     :mod_do_clean
-    sget-object v0, Lq5/l;->e:Lq5/l;
-
-    if-eq p1, v0, :mod_pre_merge
-
-    const/4 v0, 0x0
-
-    iput-object v0, p0, Lq5/h;->d:Lq5/l;
-
-    goto :mod_e_start
-
-    :mod_pre_merge
-    const/4 v0, 0x0
+    iput-object v1, p0, Lq5/h;->d:Lq5/l;
 
     :mod_e_start
     .line 1
@@ -282,6 +290,10 @@
     .line 29
     .line 30
     invoke-virtual {v1, v2, v0}, Li7/g0;->i(Ljava/lang/Object;Ljava/lang/Object;)Z
+
+    const/4 v2, 0x1
+
+    iput-boolean v2, p0, Lq5/h;->menuFocused:Z
 
     .line 31
     .line 32

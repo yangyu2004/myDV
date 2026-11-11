@@ -467,7 +467,7 @@
     .line 42
     iget-object v0, p0, Lq5/g;->e:Lq5/h;
 
-    # MOD: 记录来源 Tab,返回键可回到来源页(收藏/搜索等)而不是困在首页/退出
+    # MOD: 记录点开视频进 FEED 前的来源 Tab (含 PROFILE 博主/个人主页),与 d 解耦
     iget-object v1, v0, Lq5/h;->b:Li7/g0;
     invoke-virtual {v1}, Li7/g0;->getValue()Ljava/lang/Object;
     move-result-object v1
@@ -475,14 +475,10 @@
     sget-object v2, Lq5/l;->e:Lq5/l;
     const/4 v3, 0x0
     if-eq v1, v2, :cond_skip_save_tab
-    # MOD: 当前已在用户页时不覆盖来源(继承更早来源,防返回循环)
-    sget-object v2, Lq5/l;->h:Lq5/l;
-    if-eq v1, v2, :cond_skip_save_tab
-    iput-object v1, v0, Lq5/h;->d:Lq5/l;
+    iput-object v1, v0, Lq5/h;->prevTabBeforeFeed:Lq5/l;
     const/4 v3, 0x1
     :cond_skip_save_tab
-    # MOD: 一次性保留标志(仅真实记录了来源时置位,免被 e() 清理)
-    sput-boolean v3, Lq5/h;->modKeepSource:Z
+    sput-boolean v3, Lq5/h;->modKeepFeedSource:Z
     sget-object v1, Lq5/l;->e:Lq5/l;
 
     .line 45
@@ -533,18 +529,24 @@
 
     .line 13
     .line 14
-    # MOD: 记录用户页来源;当前已在用户页时不覆盖(防返回循环)
+    # MOD: 记录用户页来源;当前已在用户页时不覆盖已有 d,若 d 为空则记为 PROFILE,且置保留标志防 e(PROFILE) 清空
     sget-object v2, Lq5/l;->h:Lq5/l;
 
-    const/4 v4, 0x0
-
-    if-eq v1, v2, :mod_g_skip_save
+    if-eq v1, v2, :mod_g_in_profile
 
     iput-object v1, v0, Lq5/h;->d:Lq5/l;
 
-    const/4 v4, 0x1
+    goto :mod_g_keep_src
 
-    :mod_g_skip_save
+    :mod_g_in_profile
+    iget-object v4, v0, Lq5/h;->d:Lq5/l;
+
+    if-nez v4, :mod_g_keep_src
+
+    iput-object v2, v0, Lq5/h;->d:Lq5/l;
+
+    :mod_g_keep_src
+    const/4 v4, 0x1
 
     sput-boolean v4, Lq5/h;->modKeepSource:Z
 
@@ -629,30 +631,7 @@
     .line 57
     iput-boolean v2, v1, Lq5/k;->A:Z
 
-    .line 58
-    .line 59
-    iget-object v5, v1, Lq5/k;->C:Li7/g0;
-
-    .line 60
-    .line 61
-    invoke-virtual {v5}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
-
-    .line 62
-    .line 63
-    .line 64
-    invoke-virtual {v5, v3, v4}, Li7/g0;->i(Ljava/lang/Object;Ljava/lang/Object;)Z
-
-    .line 65
-    .line 66
-    .line 67
     const/4 v5, 0x0
-
-    .line 68
-    iput v5, v1, Lq5/k;->E:I
-
-    .line 69
-    .line 70
-    iput-boolean v2, v1, Lq5/k;->F:Z
 
     .line 71
     .line 72
