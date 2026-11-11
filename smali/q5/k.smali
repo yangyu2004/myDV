@@ -12,7 +12,7 @@
 
 .field public final D:Li7/s;
 
-.field public E:I
+.field public E:J
 
 .field public F:Z
 
@@ -673,166 +673,120 @@
 .method public final f(Z)V
     .locals 7
 
-    .line 1
-    iget-object v0, p0, Lq5/k;->q:Li7/g0;
-
-    .line 2
-    .line 3
-    invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
-
-    .line 4
-    .line 5
-    .line 6
-    move-result-object v0
-
-    .line 7
-    check-cast v0, Lcom/github/mytv/dv/model/Author;
-
-    .line 8
-    .line 9
-    if-nez v0, :cond_0
-
-    .line 10
-    .line 11
     iget-object v0, p0, Lq5/k;->d:Li7/g0;
 
-    .line 12
-    .line 13
     invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
 
-    .line 14
-    .line 15
-    .line 16
     move-result-object v0
 
-    .line 17
     check-cast v0, Lcom/github/mytv/dv/model/Author;
 
-    .line 18
-    .line 19
     if-nez v0, :cond_0
 
-    .line 20
-    .line 21
     invoke-virtual {p0}, Lq5/k;->h()V
 
     goto :goto_0
 
-    .line 22
     :cond_0
-    move-object v3, v0
+    iget-boolean v1, p0, Lq5/k;->G:Z
 
-    .line 23
-    if-nez p1, :cond_1
+    if-eqz v1, :cond_check_mode
 
-    .line 24
-    .line 25
-    iget-object v0, p0, Lq5/k;->C:Li7/g0;
-
-    .line 26
-    .line 27
-    invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
-
-    .line 28
-    .line 29
-    .line 30
-    move-result-object v0
-
-    .line 31
-    check-cast v0, Ljava/util/Collection;
-
-    .line 32
-    .line 33
-    invoke-interface {v0}, Ljava/util/Collection;->isEmpty()Z
-
-    .line 34
-    .line 35
-    .line 36
-    move-result v0
-
-    .line 37
-    if-nez v0, :cond_1
-
-    .line 38
-    .line 39
-    goto :goto_0
-
-    .line 40
-    :cond_1
-    if-eqz p1, :cond_2
-
-    .line 41
-    .line 42
-    iget-boolean v0, p0, Lq5/k;->F:Z
-
-    .line 43
-    .line 44
-    if-nez v0, :cond_2
-
-    .line 45
-    .line 46
-    goto :goto_0
-
-    .line 47
-    :cond_2
-    iget-boolean v0, p0, Lq5/k;->G:Z
-
-    .line 48
-    .line 49
-    if-eqz v0, :cond_3
-
-    .line 50
-    .line 51
     :goto_0
     return-void
 
-    .line 52
-    :cond_3
+    :cond_check_mode
+    move-object v3, v0
+
     const/4 v0, 0x1
 
-    .line 53
+    if-nez p1, :cond_load_more
+
+    const-wide/16 v1, 0x0
+
+    iput-wide v1, p0, Lq5/k;->E:J
+
+    iput-boolean v0, p0, Lq5/k;->F:Z
+
+    goto :cond_3
+
+    :cond_load_more
+    iget-boolean v1, p0, Lq5/k;->F:Z
+
+    if-nez v1, :cond_3
+
+    return-void
+
+    :cond_3
     iput-boolean v0, p0, Lq5/k;->G:Z
 
-    .line 54
-    .line 55
     invoke-static {p0}, Landroidx/lifecycle/k0;->g(Landroidx/lifecycle/q0;)Lz4/a;
 
-    .line 56
-    .line 57
-    .line 58
     move-result-object v0
 
-    .line 59
     new-instance v1, Lq5/j;
 
-    .line 60
-    .line 61
     const/4 v6, 0x0
 
-    .line 62
     const/4 v5, 0x0
 
-    .line 63
     move-object v2, p0
 
-    .line 64
     move v4, p1
 
-    .line 65
     invoke-direct/range {v1 .. v6}, Lq5/j;-><init>(Lq5/k;Lcom/github/mytv/dv/model/Author;ZLj6/c;I)V
 
-    .line 66
-    .line 67
-    .line 68
     const/4 p1, 0x3
 
-    .line 69
     invoke-static {v0, v5, v1, p1}, Lf7/x;->s(Lf7/u;Lj6/g;Lu6/p;I)Lf7/o1;
 
-    .line 70
-    .line 71
-    .line 72
     return-void
+.end method
+
+.method public final fetchCollection(Lcom/github/mytv/dv/model/Author;ZLl6/c;)Ljava/lang/Object;
+    .locals 7
+
+    if-nez p2, :cond_load_more
+
+    const-wide/16 v1, 0x0
+
+    const/4 v3, 0x0
+
+    goto :goto_call
+
+    :cond_load_more
+    iget-wide v1, p0, Lq5/k;->E:J
+
+    iget-object v0, p0, Lq5/k;->C:Li7/g0;
+
+    invoke-virtual {v0}, Li7/g0;->getValue()Ljava/lang/Object;
+
+    move-result-object v0
+
+    check-cast v0, Ljava/util/Collection;
+
+    invoke-interface {v0}, Ljava/util/Collection;->size()I
+
+    move-result v3
+
+    :goto_call
+    iget-object v0, p0, Lq5/k;->b:Lc6/b;
+
+    invoke-virtual {p1}, Lcom/github/mytv/dv/model/Author;->getSecUid()Ljava/lang/String;
+
+    move-result-object v4
+
+    invoke-virtual {p1}, Lcom/github/mytv/dv/model/Author;->getUid()Ljava/lang/String;
+
+    move-result-object v5
+
+    move-object v6, p3
+
+    invoke-virtual/range {v0 .. v6}, Lc6/b;->listCollection(JILjava/lang/String;Ljava/lang/String;Ll6/c;)Ljava/lang/Object;
+
+    move-result-object p1
+
+    return-object p1
 .end method
 
 .method public final g(Z)V
@@ -1416,20 +1370,6 @@
     .line 20
     .line 21
     .line 22
-    invoke-virtual {v0, v1, v2}, Li7/g0;->i(Ljava/lang/Object;Ljava/lang/Object;)Z
-
-    .line 23
-    .line 24
-    .line 25
-    iget-object v0, p0, Lq5/k;->C:Li7/g0;
-
-    .line 26
-    .line 27
-    invoke-virtual {v0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
-
-    .line 28
-    .line 29
-    .line 30
     invoke-virtual {v0, v1, v2}, Li7/g0;->i(Ljava/lang/Object;Ljava/lang/Object;)Z
 
     .line 31

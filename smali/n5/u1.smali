@@ -622,27 +622,55 @@
     .end packed-switch
 
     :goto_preload_case
+    move-object v9, p2
+    check-cast v9, Lf1/u;
+
     invoke-static {}, Ly0/b;->o()Lg2/f;
     move-result-object v3
 
-    sget-object v4, Lq5/s;->j:[Lq5/s;
+    invoke-static {}, Lq5/s;->values()[Lq5/s;
+    move-result-object v4
+    check-cast v4, [Ljava/lang/Enum;
 
-    invoke-static {}, Lo5/d0;->getPreloadCount()I
+    sget-object p1, Lo5/d0;->d:Li7/g0;
+    invoke-static {p1, v9}, Lf1/v;->m(Li7/e0;Lf1/p;)Lf1/f1;
+    move-result-object p1
+    invoke-interface {p1}, Lf1/a3;->getValue()Ljava/lang/Object;
+    move-result-object p1
+    check-cast p1, Ljava/lang/Number;
+    invoke-virtual {p1}, Ljava/lang/Number;->intValue()I
     move-result p1
     invoke-static {p1}, Lq5/s;->fromCount(I)Lq5/s;
     move-result-object v5
 
+    sget-object v0, Lf1/o;->a:Lf1/h;
+
+    invoke-virtual {v9}, Lf1/u;->Q()Ljava/lang/Object;
+    move-result-object v6
+    if-ne v6, v0, :cond_preload_cb_ok
+
     new-instance v6, Lq5/t;
     const/4 p1, 0x1
     invoke-direct {v6, p1}, Lq5/t;-><init>(I)V
+    invoke-virtual {v9, v6}, Lf1/u;->k0(Ljava/lang/Object;)V
+
+    :cond_preload_cb_ok
+    check-cast v6, Lu6/l;
+
+    invoke-virtual {v9}, Lf1/u;->Q()Ljava/lang/Object;
+    move-result-object v7
+    if-ne v7, v0, :cond_preload_lbl_ok
 
     new-instance v7, Lq5/t;
     const/4 p1, 0x0
     invoke-direct {v7, p1}, Lq5/t;-><init>(I)V
+    invoke-virtual {v9, v7}, Lf1/u;->k0(Ljava/lang/Object;)V
+
+    :cond_preload_lbl_ok
+    check-cast v7, Lu6/l;
 
     const-string v2, "预加载设置"
     const/4 v8, 0x0
-    move-object v9, p2
     const v10, 0x30006
     invoke-static/range {v2 .. v10}, Ln5/b;->f(Ljava/lang/String;Lg2/f;[Ljava/lang/Enum;Ljava/lang/Enum;Lu6/l;Lu6/l;Lt1/p;Lf1/p;I)V
 

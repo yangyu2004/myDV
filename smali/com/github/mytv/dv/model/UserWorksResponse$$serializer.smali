@@ -69,7 +69,7 @@
 
     .line 15
     .line 16
-    const/4 v3, 0x4
+    const/4 v3, 0x5
 
     .line 17
     invoke-direct {v1, v2, v0, v3}, Ls7/p0;-><init>(Ljava/lang/String;Ls7/x;I)V
@@ -108,6 +108,10 @@
 
     .line 36
     .line 37
+    invoke-virtual {v1, v0}, Ls7/p0;->k(Ljava/lang/String;)V
+
+    const-string v0, "cursor"
+
     invoke-virtual {v1, v0}, Ls7/p0;->k(Ljava/lang/String;)V
 
     .line 38
@@ -179,7 +183,7 @@
     move-result-object v0
 
     .line 18
-    const/4 v2, 0x4
+    const/4 v2, 0x5
 
     .line 19
     new-array v2, v2, [Lkotlinx/serialization/KSerializer;
@@ -221,13 +225,19 @@
     .line 36
     aput-object v0, v2, v1
 
+    sget-object v0, Ls7/i0;->a:Ls7/i0;
+
+    const/4 v1, 0x4
+
+    aput-object v0, v2, v1
+
     .line 37
     .line 38
     return-object v2
 .end method
 
 .method public final deserialize(Lkotlinx/serialization/encoding/Decoder;)Lcom/github/mytv/dv/model/UserWorksResponse;
-    .locals 16
+    .locals 18
 
     .line 1
     invoke-virtual/range {p1 .. p1}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
@@ -328,10 +338,15 @@
     const/4 v7, 0x3
 
     .line 44
+    if-eq v6, v7, :cond_status
+
+    const/4 v7, 0x4
+
     if-ne v6, v7, :cond_0
 
-    .line 45
-    .line 46
+    goto :cond_1
+
+    :cond_status
     invoke-interface {v1, v0, v7}, Lr7/a;->f(Lkotlinx/serialization/descriptors/SerialDescriptor;I)I
 
     .line 47
@@ -365,7 +380,20 @@
     .line 59
     .line 60
     .line 61
-    move-result-wide v12
+    move-result-wide v6
+
+    const-wide/16 v16, 0x0
+
+    cmp-long v8, v6, v16
+
+    if-nez v8, :cond_set_cursor
+
+    and-int/lit8 v8, v9, 0x4
+
+    if-nez v8, :goto_0
+
+    :cond_set_cursor
+    move-wide v12, v6
 
     .line 62
     or-int/lit8 v9, v9, 0x4
