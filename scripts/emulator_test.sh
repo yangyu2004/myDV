@@ -1,7 +1,15 @@
 #!/bin/bash
-# myDV 模拟器冒烟测试: 装APK → 启动 → 按键导航 + 进程存活/Crash 断言 → 截图存证
-# 用法: bash scripts/emulator_test.sh
+# myDV 模拟器全路径冒烟测试: 装APK → 启动 → 5大顶栏页导航/预加载设置/软键盘退回 + 进程存活/Crash 断言 → 截图存证
+# 用法:
+#   1) 已有在线模拟器/设备: ANDROID_SERIAL=emulator-5584 bash scripts/emulator_test.sh
+#   2) 自动拉起本机无头 Android TV 模拟器测试并自动回收: MYDV_AUTO_AVD=1 bash scripts/emulator_test.sh
 set -euo pipefail
+
+AUTO_AVD="${MYDV_AUTO_AVD:-0}"
+if [ "${1:-}" = "--auto-avd" ]; then
+    AUTO_AVD="1"
+    shift
+fi
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
@@ -19,7 +27,45 @@ if [ ! -x "$ADB" ]; then
     exit 1
 fi
 
-SERIAL="${ANDROID_SERIAL:-emulator-5554}"
+AVD_PORT="${MYDV_AVD_PORT:-5584}"
+AVD_NAME="${MYDV_AVD_NAME:-mydv_tv_test}"
+if [ "$AUTO_AVD" = "1" ] && [ -z "${ANDROID_SERIAL:-}" ]; then
+    SERIAL="emulator-${AVD_PORT}"
+else
+    SERIAL="${ANDROID_SERIAL:-emulator-5554}"
+fi
+
+SPAWNED_EMU_PID=""
+cleanup_emu() {
+    if [ -n "$SPAWNED_EMU_PID" ]; then
+        echo "== 自动回收本机测试模拟器 ($SERIAL) =="
+        "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
+        kill "$SPAWNED_EMU_PID" >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup_emu EXIT
+
+if [ "$AUTO_AVD" = "1" ]; then
+    if ! "$ADB" devices | awk 'NR>1 && $2=="device"{print $1}' | grep -qxF "$SERIAL"; then
+        EMU_BIN="$SDK_ROOT/emulator/emulator"
+        if [ ! -x "$EMU_BIN" ]; then
+            echo "Error: emulator binary not found at $EMU_BIN" >&2
+            exit 1
+        fi
+        echo "== 自动拉起独立 Android TV 模拟器 ($AVD_NAME -> $SERIAL) =="
+        ANDROID_SDK_ROOT="$SDK_ROOT" "$EMU_BIN" -avd "$AVD_NAME" -port "$AVD_PORT" \
+            -no-window -no-audio -no-boot-anim -no-snapshot-save >/tmp/mydv_auto_avd.log 2>&1 &
+        SPAWNED_EMU_PID="$!"
+        "$ADB" -s "$SERIAL" wait-for-device
+        for _i in $(seq 1 90); do
+            if [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r[:space:]')" = "1" ]; then
+                break
+            fi
+            sleep 1
+        done
+    fi
+fi
+
 PKG="${MYDV_APP_ID:-com.github.mytv.dv.v2}"
 MAIN_ACTIVITY="com.github.mytv.dv.MainActivity"
 APK_PATH="${MYDV_TEST_APK:-$DIR/dist/myDV-v2.2.apk}"
@@ -74,7 +120,7 @@ key() {
 }
 
 echo "== 安装 APK =="
-"$ADB" -s "$SERIAL" install -r "$APK_PATH"
+"$ADB" -s "$SERIAL" install --no-incremental -r "$APK_PATH"
 
 echo "== 启动 =="
 "$ADB" -s "$SERIAL" shell am start -n "$PKG/$MAIN_ACTIVITY"
@@ -102,6 +148,44 @@ echo "== FEED 卡片聚焦(RIGHT) =="
 key DPAD_RIGHT "$KEY_WAIT"
 assert_alive "04_feed_focus"
 shot 04_feed_focus
+
+echo "== 切换顶栏: 直播页 =="
+key MENU "$KEY_WAIT"
+key DPAD_RIGHT "$KEY_WAIT"
+key DPAD_CENTER "$KEY_WAIT"
+assert_alive "05_live_tab"
+shot 05_live_tab
+
+echo "== 切换顶栏: 搜索页 (含收起TV软键盘) =="
+key MENU "$KEY_WAIT"
+key DPAD_RIGHT "$KEY_WAIT"
+key DPAD_CENTER "$KEY_WAIT"
+key BACK "$KEY_WAIT"
+assert_alive "06_search_tab"
+shot 06_search_tab
+
+echo "== 切换顶栏: 用户页及子标签 =="
+key MENU "$KEY_WAIT"
+key DPAD_RIGHT "$KEY_WAIT"
+key DPAD_CENTER "$KEY_WAIT"
+key DPAD_RIGHT "$KEY_WAIT"
+key DPAD_CENTER "$KEY_WAIT"
+assert_alive "07_user_tab"
+shot 07_user_tab
+
+echo "== 切换顶栏: 设置页及预加载档位 =="
+key MENU "$KEY_WAIT"
+key DPAD_RIGHT "$KEY_WAIT"
+key DPAD_CENTER "$KEY_WAIT"
+for _step in 1 2 3 4 5; do
+    key DPAD_DOWN "$KEY_WAIT"
+done
+key DPAD_CENTER "$KEY_WAIT"
+key DPAD_RIGHT "$KEY_WAIT"
+key DPAD_DOWN "$KEY_WAIT"
+key DPAD_CENTER "$KEY_WAIT"
+assert_alive "08_settings_tab"
+shot 08_settings_tab
 
 echo "== 汇总 (PID=$INIT_PID 全程存活零崩溃) =="
 ls -la "$OUT"/*.png

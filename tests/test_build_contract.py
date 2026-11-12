@@ -413,7 +413,7 @@ case "$1 $2" in
     "logcat -c")
         exit 0
         ;;
-    "install -r")
+    "install -r"|"install --no-incremental")
         exit 0
         ;;
     "shell am")
@@ -447,6 +447,12 @@ case "$1 $2" in
             if [ "{mode}" = "crash_buffer_hit" ] && [ "$c" -ge 2 ]; then
                 echo "E AndroidRuntime: Process: com.github.mytv.dv.v2, PID: 4242"
                 echo "E AndroidRuntime: java.lang.VerifyError: synthetic failure"
+            fi
+        elif [ "$3" = "-s" ] && [ "$4" = "myDV_CRASH" ]; then
+            c=$(cat "{self.state_file}")
+            if [ "{mode}" = "mydv_crash_tag_hit" ] && [ "$c" -ge 6 ]; then
+                echo "E myDV_CRASH: === 应用崩溃 ==="
+                echo "E myDV_CRASH: java.lang.ClassCastException: synthetic arity failure"
             fi
         fi
         exit 0
@@ -482,13 +488,23 @@ exit 0
         res = self.run_smoke('ok')
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertFalse((self.out_dir / 'stale_previous.png').exists())
-        for expected in ('01_launch.png', '02_menu.png', '03_down.png', '04_feed_focus.png'):
+        for expected in (
+            '01_launch.png',
+            '02_menu.png',
+            '03_down.png',
+            '04_feed_focus.png',
+            '05_live_tab.png',
+            '06_search_tab.png',
+            '07_user_tab.png',
+            '08_settings_tab.png',
+        ):
             self.assertTrue((self.out_dir / expected).exists(), expected)
         calls = self.log_calls.read_text()
         self.assertIn('logcat -c', calls)
         self.assertIn('shell am start -n com.github.mytv.dv.v2/com.github.mytv.dv.MainActivity', calls)
-        self.assertGreaterEqual(calls.count('shell pidof com.github.mytv.dv.v2'), 5)
-        self.assertGreaterEqual(calls.count('logcat -d -b crash'), 4)
+        self.assertGreaterEqual(calls.count('shell pidof com.github.mytv.dv.v2'), 9)
+        self.assertGreaterEqual(calls.count('logcat -d -b crash'), 8)
+        self.assertGreaterEqual(calls.count('logcat -d -s myDV_CRASH'), 8)
 
     def test_fails_when_process_dies_after_navigation_key(self):
         res = self.run_smoke('die_on_right')
@@ -504,6 +520,11 @@ exit 0
         res = self.run_smoke('crash_buffer_hit')
         self.assertNotEqual(res.returncode, 0)
         self.assertIn('com.github.mytv.dv', res.stderr)
+
+    def test_fails_when_mydv_crash_handler_logs_exception(self):
+        res = self.run_smoke('mydv_crash_tag_hit')
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('myDV_CRASH', res.stderr)
 
 
 if __name__ == '__main__':

@@ -86,7 +86,7 @@ Python 3.10+ 环境需安装 `requests` 和 `gmssl`（API 脚本依赖）。以�
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-这些测试不替代电视实机验收（模拟器冒烟可使用 `bash scripts/emulator_test.sh`，会在每次按键导航后校验进程 PID 存活与 `logcat -b crash` 零崩溃）。
+这些测试不替代电视实机验收（模拟器冒烟可执行 `bash scripts/emulator_test.sh`，或无真机时执行 `MYDV_AUTO_AVD=1 bash scripts/emulator_test.sh` 自动拉起并回收独立 Android TV 模拟器，全程覆盖五大顶栏页与预加载设置并校验 PID 存活与 `logcat -b crash` / `myDV_CRASH` 零崩溃）。
 
 ---
 
