@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:name="com.github.mytv.dv.testing.ProcessEntryApplication"
+        android:networkSecurityConfig="@xml/debug_network_security_config"
+        tools:replace="android:name"
+        tools:targetApi="24">
+        <activity android:name="com.github.mytv.dv.testing.RestorationTestActivity" android:exported="false" />
+        <activity android:name="com.github.mytv.dv.testing.ProcessRestorationActivity" android:exported="false" android:launchMode="singleTop" />
+    </application>
+</manifest>

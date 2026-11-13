@@ -1,0 +1,318 @@
+package com.github.mytv.dv
+
+import android.content.SharedPreferences
+import com.github.mytv.dv.app.MyDvApplication
+import com.github.mytv.dv.auth.EncryptedSessionStore
+import com.github.mytv.dv.auth.SessionCookie
+import com.github.mytv.dv.auth.SessionStorageException
+import com.github.mytv.dv.domain.danmaku.DanmakuFontSize
+import com.github.mytv.dv.domain.danmaku.DanmakuSettings
+import com.github.mytv.dv.domain.danmaku.DanmakuSpeed
+import com.github.mytv.dv.domain.playback.DecoderStrategy
+import com.github.mytv.dv.domain.playback.VideoQuality
+import com.github.mytv.dv.domain.settings.ThemeMode
+import com.github.mytv.dv.feature.common.formatCount
+import com.github.mytv.dv.feature.common.formatDurationMillis
+import com.github.mytv.dv.feature.settings.AppearanceSettings
+import com.github.mytv.dv.feature.settings.AppearanceSettingsStore
+import com.github.mytv.dv.feature.settings.PlaybackSettings
+import com.github.mytv.dv.feature.settings.PlaybackSettingsStore
+import com.github.mytv.dv.feature.shared.encodeQrMatrix
+import com.github.mytv.dv.network.WebClientProfile
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.LuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import kotlinx.coroutines.runBlocking
+import okhttp3.Request
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class SettingsAndStorageResilienceTest {
+    @Test fun settingsStoresFallbackCleanlyOnCorruptedPreferencesAndRoundTripValidValues() {
+        val corruptedPrefs = MapSharedPreferences(
+            mutableMapOf(
+                "danmakuEnabled" to "not-a-boolean",
+                "danmakuOpacity" to "not-a-float",
+                "danmakuArea" to 99f,
+                "danmakuFont" to "CORRUPTED_ENUM",
+                "danmakuSpeed" to 12345,
+                "quality" to "8K_INVALID",
+                "preloadCount" to 99,
+                "hidePortraitVideos" to "bad-bool",
+                "playbackSpeed" to 42f,
+                "decoderStrategy" to "BROKEN_DECODER",
+                "theme" to "BROKEN_THEME",
+                "dynamicColor" to "bad-bool",
+            ),
+        )
+        assertEquals(PlaybackSettings(), PlaybackSettingsStore { corruptedPrefs }.read())
+        assertEquals(AppearanceSettings(), AppearanceSettingsStore { corruptedPrefs }.read())
+
+        val cleanPrefs = MapSharedPreferences()
+        val playbackStore = PlaybackSettingsStore { cleanPrefs }
+        val customPlayback = PlaybackSettings(
+            quality = VideoQuality.P1080,
+            preloadCount = 10,
+            playbackSpeed = 1.5f,
+            shouldHidePortraitVideos = true,
+            decoderStrategy = DecoderStrategy.SOFTWARE_FIRST,
+            danmaku = DanmakuSettings(
+                isEnabled = false,
+                opacity = 0.75f,
+                areaFraction = 0.5f,
+                fontSize = DanmakuFontSize.LARGE,
+                speed = DanmakuSpeed.FAST,
+            ),
+        )
+        playbackStore.save(customPlayback)
+        assertEquals(customPlayback, playbackStore.read())
+
+        val appearanceStore = AppearanceSettingsStore { cleanPrefs }
+        assertEquals(
+            AppearanceSettings(themeMode = ThemeMode.DARK, isDynamicColorEnabled = false),
+            appearanceStore.read(),
+        )
+        val lightAppearance = AppearanceSettings(themeMode = ThemeMode.LIGHT, isDynamicColorEnabled = true)
+        appearanceStore.save(lightAppearance)
+        assertEquals(lightAppearance, appearanceStore.read())
+
+        val systemAppearance = AppearanceSettings(themeMode = ThemeMode.SYSTEM, isDynamicColorEnabled = false)
+        appearanceStore.save(systemAppearance)
+        assertEquals(systemAppearance, appearanceStore.read())
+    }
+
+    @Test fun tvUiFormattersRenderHumanReadableCountsAndDurations() {
+        assertEquals("0", formatCount(-5))
+        assertEquals("0", formatCount(0))
+        assertEquals("126", formatCount(126))
+        assertEquals("9999", formatCount(9_999))
+        assertEquals("1万", formatCount(10_000))
+        assertEquals("1.2万", formatCount(12_345))
+        assertEquals("1亿", formatCount(100_000_000))
+        assertEquals("2.3亿", formatCount(235_000_000))
+
+        assertNull(formatDurationMillis(0))
+        assertNull(formatDurationMillis(-1_000))
+        assertEquals("00:01", formatDurationMillis(500))
+        assertEquals("02:35", formatDurationMillis(155_000))
+        assertEquals("01:02:05", formatDurationMillis(3_725_000))
+    }
+
+    @Test fun encryptedSessionStoreSelfHealsBrokenKeystoreOnReadAndWrite(): Unit = runBlocking {
+        var rawValue: String? = "YWJj:ZGVm"
+        var removeCalls = 0
+        var deleteKeyCalls = 0
+        var failNextEncrypt = true
+        var key: SecretKey = newAesKey()
+
+        val storage = object : EncryptedSessionStore.RawCookieStorage {
+            override fun read(): String? = rawValue
+            override fun write(value: String): Boolean {
+                rawValue = value
+                return true
+            }
+            override fun remove(): Boolean {
+                removeCalls++
+                rawValue = null
+                return true
+            }
+        }
+        val crypto = object : EncryptedSessionStore.SessionCryptoEngine {
+            override fun encrypt(plaintext: ByteArray): EncryptedSessionStore.EncryptedPayload {
+                if (failNextEncrypt) {
+                    failNextEncrypt = false
+                    throw IllegalStateException("Keystore key permanently invalidated")
+                }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key)
+                return EncryptedSessionStore.EncryptedPayload(cipher.iv, cipher.doFinal(plaintext))
+            }
+
+            override fun decrypt(iv: ByteArray, ciphertext: ByteArray): ByteArray {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+                return cipher.doFinal(ciphertext)
+            }
+
+            override fun deleteKey() {
+                deleteKeyCalls++
+                key = newAesKey()
+            }
+        }
+        val sessionStore = EncryptedSessionStore(storage, crypto)
+
+        // 1. Corrupted ciphertext triggers self-healing cleanup of both preference entry and Keystore alias.
+        try {
+            sessionStore.readCookie()
+            fail("Expected SessionStorageException on corrupted ciphertext")
+        } catch (_: SessionStorageException) {
+            // Expected.
+        }
+        assertNull(rawValue)
+        assertEquals(1, removeCalls)
+        assertEquals(1, deleteKeyCalls)
+        assertNull("Subsequent read after self-heal must return null cleanly", sessionStore.readCookie())
+
+        // 2. Broken key on write deletes alias, regenerates key, and succeeds on retry with intact plaintext.
+        val expectedCookie = SessionCookie.parse("sessionid=healed-session-123; ttwid=tt-456")
+        sessionStore.writeCookie(expectedCookie)
+        assertEquals(2, deleteKeyCalls)
+        assertEquals(expectedCookie.toRequestHeader(), sessionStore.readCookie()?.toRequestHeader())
+
+        // 3. Key rotation invalidating old ciphertext also self-heals cleanly.
+        key = newAesKey()
+        try {
+            sessionStore.readCookie()
+            fail("Expected SessionStorageException on AEAD tag mismatch")
+        } catch (_: SessionStorageException) {
+            // Expected.
+        }
+        assertNull(rawValue)
+    }
+
+    @Test fun encryptedSessionStoreWrapsClearFailureInSessionStorageException(): Unit = runBlocking {
+        val failingStorage = object : EncryptedSessionStore.RawCookieStorage {
+            override fun read(): String? = null
+            override fun write(value: String): Boolean = false
+            override fun remove(): Boolean = false
+        }
+        val noopCrypto = object : EncryptedSessionStore.SessionCryptoEngine {
+            override fun encrypt(plaintext: ByteArray) = throw AEADBadTagException()
+            override fun decrypt(iv: ByteArray, ciphertext: ByteArray) = throw AEADBadTagException()
+            override fun deleteKey() = Unit
+        }
+        val store = EncryptedSessionStore(failingStorage, noopCrypto)
+        try {
+            store.clearCookie()
+            fail("Expected SessionStorageException when commit returns false")
+        } catch (_: SessionStorageException) {
+            // Expected.
+        }
+    }
+
+    @Test fun qrMatrixEncodesPairingUrlWithoutBitmapAllocationAndDecodesCleanly() {
+        assertNull(encodeQrMatrix(""))
+        assertNull(encodeQrMatrix("x".repeat(3_000)))
+        val url = "http://192.168.1.25:43125/#token-abc_123"
+        val matrix = encodeQrMatrix(url)
+        assertNotNull(matrix)
+        val scale = 8
+        val width = matrix!!.width * scale
+        val height = matrix.height * scale
+        val luminances = ByteArray(width * height) { index ->
+            val x = (index % width) / scale
+            val y = (index / width) / scale
+            if (matrix[x, y]) 0 else 0xFF.toByte()
+        }
+        val source = object : LuminanceSource(width, height) {
+            override fun getRow(y: Int, row: ByteArray?): ByteArray {
+                val target = row?.takeIf { it.size >= width } ?: ByteArray(width)
+                System.arraycopy(luminances, y * width, target, 0, width)
+                return target
+            }
+            override fun getMatrix(): ByteArray = luminances
+        }
+        val decoded = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+        assertEquals(url, decoded)
+    }
+
+    @Test fun coilImageRequestInjectsAntiHotlinkHeadersAndUpgradesDouyinCleartextUrls() {
+        val prepared = MyDvApplication.prepareImageRequest(
+            Request.Builder().url("http://p3-pc-sign.douyinpic.com/tos-cn-i-0813/cover.jpeg").build(),
+        )
+        assertEquals("https", prepared.url.scheme)
+        assertEquals(WebClientProfile.USER_AGENT, prepared.header("User-Agent"))
+        assertEquals("https://www.douyin.com/", prepared.header("Referer"))
+        assertEquals("https://www.douyin.com", prepared.header("Origin"))
+
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/final.jpg"))
+        server.enqueue(MockResponse().setBody("image-bytes"))
+        server.start()
+        try {
+            val client = MyDvApplication.createImageHttpClient()
+            client.newCall(Request.Builder().url(server.url("/redirect")).build()).execute().use { response ->
+                assertTrue(response.isSuccessful)
+                assertEquals("image-bytes", response.body?.string())
+            }
+            val firstRequest = server.takeRequest()
+            assertEquals("https://www.douyin.com/", firstRequest.getHeader("Referer"))
+            val secondRequest = server.takeRequest()
+            assertEquals("/final.jpg", secondRequest.path)
+            assertEquals("https://www.douyin.com/", secondRequest.getHeader("Referer"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    private fun newAesKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
+    private class MapSharedPreferences(
+        private val values: MutableMap<String, Any?> = mutableMapOf(),
+    ) : SharedPreferences {
+        override fun getAll(): MutableMap<String, *> = values.toMutableMap()
+        override fun getString(key: String?, defValue: String?): String? =
+            if (key in values) values[key] as String? else defValue
+
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (key in values) values[key] as MutableSet<String>? else defValues
+
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (key in values) values[key] as Int else defValue
+
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (key in values) values[key] as Long else defValue
+
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (key in values) values[key] as Float else defValue
+
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (key in values) values[key] as Boolean else defValue
+
+        override fun contains(key: String?): Boolean = key in values
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val staged = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?) = apply { if (key != null) staged[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) staged[key] = values }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) staged[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) staged[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) staged[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) staged[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) staged[key] = REMOVED }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                if (clearAll) values.clear()
+                for ((k, v) in staged) {
+                    if (v === REMOVED) values.remove(k) else values[k] = v
+                }
+            }
+        }
+
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+        private companion object {
+            val REMOVED = Any()
+        }
+    }
+}

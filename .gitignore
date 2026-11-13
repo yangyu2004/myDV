@@ -1,0 +1,34 @@
+# Build & Gradle caches
+.gradle/
+.kotlin/
+build/
+app/build/
+core/build/
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+
+# Local environment & signing
+local.properties
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.pass
+*.key
+*.pem
+*.p8
+.env
+.env.*
+
+# Logs & temporary scripts
+*.log
+__pycache__/
+*.pyc
+
+# Agent / Teamwork scratch directories
+.agents/

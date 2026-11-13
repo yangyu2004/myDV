@@ -1,0 +1,223 @@
+package com.github.mytv.dv.app
+
+import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.Context
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.github.mytv.dv.auth.EncryptedSessionStore
+import com.github.mytv.dv.auth.SessionRepository
+import com.github.mytv.dv.data.ApplicationServices
+import com.github.mytv.dv.domain.search.SearchHistoryRepository
+import com.github.mytv.dv.feature.browser.PreferencesInteractionStateStore
+import com.github.mytv.dv.feature.search.PreferencesSearchHistoryStore
+import com.github.mytv.dv.network.WebClientProfile
+import com.github.mytv.dv.playback.DeviceMemoryPolicy
+import com.github.mytv.dv.playback.MediaCache
+import com.github.mytv.dv.playback.VideoPreloader
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+@androidx.media3.common.util.UnstableApi
+open class MyDvApplication : Application(), ImageLoaderFactory {
+    val services by lazy { createServices() }
+    val sessions by lazy {
+        SessionRepository(
+            EncryptedSessionStore(this),
+            prepareCookie = services.sessionBootstrap::prepareCookie,
+            fetchCurrentUser = services.videos::fetchCurrentUser,
+        )
+    }
+    private val _mediaCache = lazy { MediaCache(this, cookieProvider = { sessions.activeCookieHeader }) }
+    val mediaCache: MediaCache get() = _mediaCache.value
+
+    private val _videoPreloader = lazy { VideoPreloader(this, mediaCache) }
+    val videoPreloader: VideoPreloader get() = _videoPreloader.value
+
+    val searchHistory by lazy { SearchHistoryRepository(PreferencesSearchHistoryStore(this)) }
+    val interactionState by lazy { PreferencesInteractionStateStore(this) }
+
+    private val imageHttpClient by lazy { createImageHttpClient() }
+    private var activeImageLoader: ImageLoader? = null
+
+    protected open fun createServices(): ApplicationServices = ApplicationServices()
+
+    override fun newImageLoader(): ImageLoader {
+        val budget = ImageCacheBudget.resolve(this)
+        val loader = ImageLoader.Builder(this)
+            .okHttpClient(imageHttpClient)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(budget.memoryPercent)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve(IMAGE_DISK_CACHE_DIR))
+                    .maxSizeBytes(budget.diskBytes)
+                    .build()
+            }
+            .crossfade(IMAGE_CROSSFADE_MILLIS)
+            .allowRgb565(true)
+            .build()
+        activeImageLoader = loader
+        return loader
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (shouldTrimInMemoryCaches(level)) {
+            // 1. Cancel in-flight background preloads immediately under memory pressure
+            runCatching {
+                if (_videoPreloader.isInitialized()) {
+                    _videoPreloader.value.cancel()
+                }
+                VideoPreloader.cancelAll()
+            }
+            // 2. Clear in-memory bitmap cache from Coil
+            runCatching {
+                activeImageLoader?.memoryCache?.clear()
+            }
+        }
+        // Only evict the persistent SimpleCache disk index when the OS reaches
+        // TRIM_MEMORY_COMPLETE; running foreground trim events must not wipe
+        // cached playback segments out from under active video playback.
+        if (shouldClearDiskMediaCache(level)) {
+            runCatching {
+                if (_mediaCache.isInitialized()) {
+                    _mediaCache.value.clear()
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+    }
+
+    /**
+     * Device-aware image cache sizing. Low-RAM projectors (e.g. 2 GB devices whose
+     * per-app heap is ~192 MB) cannot afford a quarter of their heap as decoded
+     * bitmaps plus a large disk cache; high-end boxes can.
+     */
+    internal data class ImageCacheBudget(
+        val memoryPercent: Double,
+        val diskBytes: Long,
+    ) {
+        internal companion object {
+            fun resolve(context: Context): ImageCacheBudget {
+                val tier = DeviceMemoryPolicy.resolveTier(context)
+                return when (tier) {
+                    DeviceMemoryPolicy.MemoryTier.LOW -> ImageCacheBudget(
+                        memoryPercent = LOW_MEMORY_PERCENT,
+                        diskBytes = LOW_MEMORY_DISK_BYTES,
+                    )
+                    DeviceMemoryPolicy.MemoryTier.MID -> ImageCacheBudget(
+                        memoryPercent = MID_MEMORY_PERCENT,
+                        diskBytes = MID_MEMORY_DISK_BYTES,
+                    )
+                    DeviceMemoryPolicy.MemoryTier.HIGH -> ImageCacheBudget(
+                        memoryPercent = HIGH_MEMORY_PERCENT,
+                        diskBytes = HIGH_MEMORY_DISK_BYTES,
+                    )
+                }
+            }
+
+            private const val LOW_MEMORY_PERCENT = 0.10
+            private const val MID_MEMORY_PERCENT = 0.15
+            private const val HIGH_MEMORY_PERCENT = 0.25
+            private const val LOW_MEMORY_DISK_BYTES = 64L * 1024L * 1024L
+            private const val MID_MEMORY_DISK_BYTES = 96L * 1024L * 1024L
+            private const val HIGH_MEMORY_DISK_BYTES = 128L * 1024L * 1024L
+        }
+    }
+
+    internal companion object {
+        @Suppress("DEPRECATION")
+        fun shouldTrimInMemoryCaches(level: Int): Boolean =
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+
+        @Suppress("DEPRECATION")
+        fun shouldClearDiskMediaCache(level: Int): Boolean =
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+
+        private const val IMAGE_DISK_CACHE_DIR = "image_cache"
+        private const val IMAGE_CROSSFADE_MILLIS = 120
+        private const val REFERER_URL = "https://www.douyin.com/"
+        private const val ORIGIN_URL = "https://www.douyin.com"
+        private const val MAX_REDIRECTS = 5
+        private val DOUYIN_IMAGE_HOST_SUFFIXES = listOf(
+            "douyinpic.com",
+            "byteimg.com",
+            "douyincdn.com",
+            "douyin.com",
+            "amemv.com",
+            "snssdk.com",
+            "pstatp.com",
+            "toutiaoimg.com",
+            "ibytedtos.com",
+            "zijieapi.com",
+        )
+
+        internal fun isDouyinImageHost(host: String): Boolean {
+            val normalized = host.lowercase()
+            return DOUYIN_IMAGE_HOST_SUFFIXES.any { suffix ->
+                normalized == suffix || normalized.endsWith(".$suffix")
+            }
+        }
+
+        internal fun prepareImageRequest(original: Request): Request {
+            val url = original.url
+            val upgradedUrl = if (url.scheme == "http" && isDouyinImageHost(url.host)) {
+                url.newBuilder().scheme("https").build()
+            } else {
+                url
+            }
+            return original.newBuilder()
+                .url(upgradedUrl)
+                .header("User-Agent", WebClientProfile.USER_AGENT)
+                .header("Referer", REFERER_URL)
+                .header("Origin", ORIGIN_URL)
+                .build()
+        }
+
+        internal fun createImageHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                var current = prepareImageRequest(chain.request())
+                for (redirectCount in 0..MAX_REDIRECTS) {
+                    val response = chain.proceed(current)
+                    if (response.code !in setOf(301, 302, 303, 307, 308)) return@addInterceptor response
+                    val location = response.header("Location") ?: return@addInterceptor response
+                    val nextUrl = current.url.resolve(location) ?: return@addInterceptor response
+                    if (current.url.scheme == "https" && nextUrl.scheme == "http") {
+                        response.close()
+                        throw IOException("Refusing HTTPS to HTTP downgrade redirect for image load")
+                    }
+                    if (redirectCount == MAX_REDIRECTS) {
+                        response.close()
+                        throw IOException("Too many image redirects")
+                    }
+                    response.close()
+                    val targetUrl = if (nextUrl.scheme == "http" && isDouyinImageHost(nextUrl.host)) {
+                        nextUrl.newBuilder().scheme("https").build()
+                    } else {
+                        nextUrl
+                    }
+                    current = current.newBuilder().url(targetUrl).get().build()
+                }
+                throw IOException("Too many image redirects")
+            }
+            .build()
+    }
+}

@@ -1,0 +1,252 @@
+package com.github.mytv.dv.feature.player
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.media3.common.util.UnstableApi
+import com.github.mytv.dv.domain.danmaku.DanmakuPlaybackSession
+import com.github.mytv.dv.domain.model.VideoItem
+import com.github.mytv.dv.domain.playback.DecoderStrategy
+import com.github.mytv.dv.domain.playback.PlaybackUrlSelector
+import com.github.mytv.dv.feature.common.TvCinemaTokens
+import com.github.mytv.dv.feature.settings.PlaybackSettings
+import com.github.mytv.dv.playback.DecoderCapabilityChecker
+import com.github.mytv.dv.playback.MediaCache
+import kotlinx.coroutines.delay
+
+private const val INITIAL_OVERLAY_HIDE_MILLIS = 2_800L
+private const val RESUMED_OVERLAY_HIDE_MILLIS = 2_500L
+private const val ACTION_BANNER_DURATION_MILLIS = 1_800L
+
+@UnstableApi
+@Composable
+internal fun VideoPlayerScreen(
+    items: List<VideoItem>,
+    selectedVideoId: String,
+    settings: PlaybackSettings,
+    cache: MediaCache,
+    onClose: () -> Unit,
+    onAdjacent: (Int) -> Unit,
+    onSettings: () -> Unit,
+    onDetails: () -> Unit,
+    createDanmakuSession: (String) -> DanmakuPlaybackSession? = { null },
+    resumeCheckpoint: PlaybackCheckpoint? = null,
+    onCheckpoint: (PlaybackCheckpoint) -> Unit = {},
+    onOpenNavigation: (() -> Unit)? = null,
+    onRefreshPlaybackUrl: (suspend (String) -> String?)? = null,
+    isExternalOverlayOpen: Boolean = false,
+    isWaitingForNextVideo: Boolean = false,
+    onToggleDetails: (() -> Unit)? = null,
+    onDoubleTapLike: ((VideoItem) -> Unit)? = null,
+    onLongPressToggleCollect: ((VideoItem) -> Boolean)? = null,
+    interactionError: String? = null,
+    onDismissInteractionError: () -> Unit = {},
+) {
+    val danmakuSession = remember(selectedVideoId) { createDanmakuSession(selectedVideoId) }
+    val selector = remember { PlaybackUrlSelector() }
+    val selected = items.firstOrNull { it.videoId == selectedVideoId }
+    val currentSelected by rememberUpdatedState(selected)
+    val currentDoubleTapLike by rememberUpdatedState(onDoubleTapLike)
+    val currentLongPressCollect by rememberUpdatedState(onLongPressToggleCollect)
+    val currentDismissInteractionError by rememberUpdatedState(onDismissInteractionError)
+
+    var heartBurstTick by remember(selectedVideoId) { mutableIntStateOf(0) }
+    var actionBannerTick by remember(selectedVideoId) { mutableIntStateOf(0) }
+    var actionBanner by remember(selectedVideoId) { mutableStateOf<PlayerActionBanner?>(null) }
+    var wakeOverlayTick by remember(selectedVideoId) { mutableIntStateOf(0) }
+
+    LaunchedEffect(actionBannerTick, selectedVideoId) {
+        if (actionBannerTick <= 0) return@LaunchedEffect
+        delay(ACTION_BANNER_DURATION_MILLIS)
+        actionBanner = null
+    }
+
+    LaunchedEffect(interactionError) {
+        val message = interactionError?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        actionBanner = PlayerActionBanner(
+            text = message,
+            accentColor = TvCinemaTokens.CoralRed,
+            glyph = "!",
+        )
+        actionBannerTick++
+        wakeOverlayTick++
+        delay(ACTION_BANNER_DURATION_MILLIS)
+        currentDismissInteractionError()
+    }
+
+    val supportsHardwareHevc = remember { DecoderCapabilityChecker.supportsHardwareHevc() }
+    val playbackPlan = remember(selected, settings.quality, settings.decoderStrategy, supportsHardwareHevc) {
+        selector.selectPlaybackPlan(
+            item = selected,
+            quality = settings.quality,
+            strategy = settings.decoderStrategy,
+            deviceSupportsHardwareHevc = supportsHardwareHevc,
+        )
+    }
+    val playbackUrls = remember(playbackPlan) { playbackPlan.map { it.url } }
+    val candidateCodecs = remember(playbackPlan) { playbackPlan.associate { it.url to it.codec } }
+    val url = playbackUrls.firstOrNull()
+    val fallbackUrls = remember(playbackUrls) { playbackUrls.drop(1) }
+    val emptyUrlMessage = remember(selected, playbackUrls, settings.decoderStrategy) {
+        when {
+            selected?.video == null || playbackUrls.isNotEmpty() -> null
+            settings.decoderStrategy == DecoderStrategy.FORCE_H264 ->
+                "当前视频仅提供 HEVC 流，请在播放设置切换为「智能选择」"
+            settings.decoderStrategy == DecoderStrategy.FORCE_HEVC ->
+                "当前视频未提供 HEVC 流，请在播放设置切换为「智能选择」"
+            else -> null
+        }
+    }
+    val preloadUrls = remember(
+        items,
+        selectedVideoId,
+        settings.preloadCount,
+        settings.quality,
+        settings.decoderStrategy,
+        supportsHardwareHevc,
+    ) {
+        val index = items.indexOfFirst { it.videoId == selectedVideoId }
+        if (index < 0 || settings.preloadCount <= 0) {
+            emptyList()
+        } else {
+            items.drop(index + 1)
+                .take(settings.preloadCount)
+                .mapNotNull {
+                    selector.selectPlaybackUrls(
+                        item = it,
+                        quality = settings.quality,
+                        strategy = settings.decoderStrategy,
+                        deviceSupportsHardwareHevc = supportsHardwareHevc,
+                    ).firstOrNull()
+                }
+        }
+    }
+    val refreshCurrentUrl: (suspend () -> String?)? = remember(selectedVideoId, onRefreshPlaybackUrl) {
+        onRefreshPlaybackUrl?.let { refresh -> { refresh(selectedVideoId) } }
+    }
+
+    val doubleConfirmCallback: (() -> Unit)? = if (onDoubleTapLike != null) {
+        {
+            val target = currentSelected
+            if (target != null) {
+                currentDoubleTapLike?.invoke(target)
+                heartBurstTick++
+                actionBanner = PlayerActionBanner(
+                    text = "已点赞",
+                    accentColor = DouyinWebColors.LikeRed,
+                    glyph = "♥",
+                )
+                actionBannerTick++
+                wakeOverlayTick++
+            }
+        }
+    } else {
+        null
+    }
+
+    val longConfirmCallback: (() -> Unit)? = if (onLongPressToggleCollect != null) {
+        {
+            val target = currentSelected
+            val handler = currentLongPressCollect
+            if (target != null && handler != null) {
+                val nowCollected = handler(target)
+                actionBanner = if (nowCollected) {
+                    PlayerActionBanner(
+                        text = "已加入收藏",
+                        accentColor = DouyinWebColors.CollectGold,
+                        glyph = "★",
+                    )
+                } else {
+                    PlayerActionBanner(
+                        text = "已取消收藏",
+                        accentColor = Color.White,
+                        glyph = "☆",
+                    )
+                }
+                actionBannerTick++
+                wakeOverlayTick++
+            }
+        }
+    } else {
+        null
+    }
+
+    MediaPlaybackScreen(
+        mediaId = selectedVideoId,
+        url = url,
+        title = selected?.description.orEmpty(),
+        cache = cache,
+        preloadUrls = preloadUrls,
+        playbackSpeed = settings.playbackSpeed,
+        onClose = onClose,
+        onAdjacent = onAdjacent,
+        onSettings = onSettings,
+        onDetails = onDetails,
+        danmakuSession = danmakuSession,
+        danmakuSettings = settings.danmaku,
+        resumeCheckpoint = resumeCheckpoint,
+        onCheckpoint = onCheckpoint,
+        fallbackUrls = fallbackUrls,
+        onOpenNavigation = onOpenNavigation,
+        onRefreshUrl = refreshCurrentUrl,
+        preloadQuality = settings.quality,
+        isExternalOverlayOpen = isExternalOverlayOpen,
+        isWaitingForNextVideo = isWaitingForNextVideo,
+        onMenuKeyOverride = onToggleDetails ?: onDetails,
+        onDoubleConfirm = doubleConfirmCallback,
+        onLongConfirm = longConfirmCallback,
+        showControllerOnConfirm = false,
+        decoderStrategy = settings.decoderStrategy,
+        candidateCodecs = candidateCodecs,
+        emptyUrlMessage = emptyUrlMessage,
+        overlayContent = { overlayState ->
+            var isOverlayVisible by remember(selectedVideoId) { mutableStateOf(true) }
+            var hadPaused by remember(selectedVideoId) { mutableStateOf(false) }
+
+            LaunchedEffect(
+                selectedVideoId,
+                overlayState.isPaused,
+                overlayState.isDialogOrErrorOpen,
+                wakeOverlayTick,
+            ) {
+                when {
+                    overlayState.isDialogOrErrorOpen -> {
+                        isOverlayVisible = false
+                    }
+                    overlayState.isPaused -> {
+                        hadPaused = true
+                        isOverlayVisible = true
+                    }
+                    else -> {
+                        isOverlayVisible = true
+                        val hideDelay = if (hadPaused || wakeOverlayTick > 0) {
+                            RESUMED_OVERLAY_HIDE_MILLIS
+                        } else {
+                            INITIAL_OVERLAY_HIDE_MILLIS
+                        }
+                        delay(hideDelay)
+                        isOverlayVisible = false
+                    }
+                }
+            }
+
+            DouyinCenterPlayTriangle(
+                visible = overlayState.isPaused && !overlayState.isDialogOrErrorOpen,
+            )
+            DouyinVideoImmersiveOverlay(
+                video = selected,
+                visible = isOverlayVisible && !overlayState.isDialogOrErrorOpen,
+            )
+            DouyinDoubleTapHeartBurst(burstTick = heartBurstTick)
+            DouyinActionToastPill(
+                banner = if (overlayState.isDialogOrErrorOpen) null else actionBanner,
+            )
+        },
+    )
+}

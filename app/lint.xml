@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!--
+      Offline Gradle cache pin:
+      All dependency versions in gradle/libs.versions.toml are intentionally locked to
+      verified local cache artifacts (Compose BOM 2025.04.01, Media3 1.6.1, Lifecycle 2.8.7,
+      Activity 1.10.1, Core KTX 1.13.1, AndroidX Test 1.2.1/1.6.2) so air-gapped builds do
+      not fail attempting remote upgrades. Security, correctness, and vulnerability checks
+      remain 100% active.
+    -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+</lint>

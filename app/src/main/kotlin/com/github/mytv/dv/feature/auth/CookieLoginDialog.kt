@@ -1,0 +1,103 @@
+package com.github.mytv.dv.feature.auth
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.github.mytv.dv.feature.common.TvActionButton
+import com.github.mytv.dv.feature.common.TvErrorBanner
+import com.github.mytv.dv.feature.common.TvModalDialog
+
+@Composable
+fun CookieLoginDialog(
+    isLoading: Boolean,
+    error: String?,
+    onSubmit: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSwitchToWebQr: (() -> Unit)? = null,
+) {
+    // Credentials are deliberately not saved through rememberSaveable or saved instance state.
+    var cookieHeader by remember { mutableStateOf("") }
+    val inputFocus = remember { FocusRequester() }
+    val submitCookie = { if (!isLoading && cookieHeader.isNotBlank()) onSubmit(cookieHeader) }
+
+    TvModalDialog(
+        title = "登录抖音账号",
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        confirmButton = {
+            TvActionButton(
+                text = if (isLoading) "验证中…" else "登录",
+                isPrimary = true,
+                enabled = !isLoading && cookieHeader.isNotBlank(),
+                onClick = submitCookie,
+            )
+        },
+        dismissButton = {
+            TvActionButton(
+                text = "取消",
+                enabled = !isLoading,
+                onClick = onDismiss,
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = "粘贴你从抖音网页版取得的 Cookie。验证成功后加密保存在本机。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = cookieHeader,
+                onValueChange = { value -> cookieHeader = clampCookieInput(value) },
+                enabled = !isLoading,
+                label = { Text("登录 Cookie") },
+                shape = RoundedCornerShape(14.dp),
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submitCookie() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(inputFocus),
+                maxLines = 4,
+                isError = error != null,
+            )
+            LaunchedEffect(isLoading) {
+                if (!isLoading) {
+                    withFrameNanos { runCatching { inputFocus.requestFocus() } }
+                }
+            }
+            error?.let { TvErrorBanner(it) }
+            if (onSwitchToWebQr != null) {
+                TvActionButton(
+                    text = "切换网页直扫登录",
+                    enabled = !isLoading,
+                    onClick = onSwitchToWebQr,
+                )
+            }
+        }
+    }
+}
+
+internal const val MAX_COOKIE_INPUT_LENGTH = 16_384
+
+internal fun clampCookieInput(value: String): String =
+    if (value.length <= MAX_COOKIE_INPUT_LENGTH) value else value.take(MAX_COOKIE_INPUT_LENGTH)
