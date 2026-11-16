@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.github.mytv.dv.domain.playback.DecoderStrategy
 import com.github.mytv.dv.domain.playback.VideoQuality
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.domain.settings.ThemeMode
 import com.github.mytv.dv.feature.common.TvActionButton
 import com.github.mytv.dv.feature.common.TvCinemaTokens
@@ -108,6 +109,31 @@ fun PlaybackSettingsDialog(
             LaunchedEffect(Unit) {
                 withFrameNanos { runCatching { selectedQualityFocus.requestFocus() } }
             }
+
+            SettingsGroupTitle("首页交互模式")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BrowseMode.entries.forEach { mode ->
+                    TvFilterPill(
+                        text = when (mode) {
+                            BrowseMode.DIRECT_FEED -> "直刷模式（打开即播）"
+                            BrowseMode.GRID_LIST -> "多列片库（网格选片）"
+                        },
+                        selected = draft.browseMode == mode,
+                        onClick = { draft = draft.copy(browseMode = mode) },
+                    )
+                }
+            }
+            Text(
+                text = when (draft.browseMode) {
+                    BrowseMode.DIRECT_FEED -> "打开推荐页直接全屏播放并上下切换视频，节省低配投影仪内存；按菜单键打开导航/切换其他板块"
+                    BrowseMode.GRID_LIST -> "展示多列视频封面卡片列表，适合高配设备手动挑片后点播"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             SettingsGroupTitle("倍速播放")
             PlaybackSettings.SUPPORTED_SPEEDS.chunked(4).forEach { speeds ->

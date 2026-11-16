@@ -21,14 +21,46 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
     var onConfirmInteraction: () -> Unit = {}
     var onDoubleConfirm: (() -> Unit)? = null
     var onLongConfirm: (() -> Unit)? = null
+    var onSeekPreviewChanged: (SeekPreviewState) -> Unit = {}
 
     private val pressedCommands = mutableMapOf<Int, Boolean>()
     private val consumedLongCommands = mutableSetOf<Int>()
     private var lastConfirmUpUptimeMillis: Long = 0L
     private var pendingSeekMillis: Long? = null
+    private var seekAnchorMillis: Long? = null
+    private var activeScrubKeyCode: Int? = null
+    private var activeScrubDirection: Int = 0
+    private var lastSeekDirection: Int = 1
+    private var scrubStartUptimeMillis: Long = 0L
+    private var lastScrubTickUptimeMillis: Long = 0L
+
     private val commitSeek = Runnable {
-        pendingSeekMillis?.let { target -> player?.seekTo(target) }
-        pendingSeekMillis = null
+        commitPendingSeekNow()
+    }
+    private val hideSeekHud = Runnable {
+        if (pendingSeekMillis == null && activeScrubKeyCode == null) {
+            onSeekPreviewChanged(SeekPreviewState())
+        }
+    }
+    private val scrubTick: Runnable = object : Runnable {
+        override fun run() {
+            if (activeScrubKeyCode == null || activeScrubDirection == 0) return
+            val activePlayer = player ?: run {
+                cancelPendingSeek()
+                return
+            }
+            if (!activePlayer.isCurrentMediaItemSeekable) {
+                cancelPendingSeek()
+                return
+            }
+            val nowWall = SystemClock.uptimeMillis()
+            if (nowWall > lastScrubTickUptimeMillis) {
+                advanceScrubTo(nowWall)
+            }
+            if (activeScrubKeyCode != null) {
+                postDelayed(this, RemoteSeekMath.SCRUB_TICK_MILLIS)
+            }
+        }
     }
     private val mediaListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -41,6 +73,7 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
 
     init {
         keepScreenOn = true
+        setKeepContentOnPlayerReset(true)
         isFocusable = true
         isFocusableInTouchMode = true
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
@@ -96,22 +129,159 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
         }
     }
 
-    private fun cancelPendingSeek() {
+    internal fun cancelPendingSeek() {
         removeCallbacks(commitSeek)
+        removeCallbacks(scrubTick)
+        removeCallbacks(hideSeekHud)
         pendingSeekMillis = null
+        seekAnchorMillis = null
+        activeScrubKeyCode = null
+        activeScrubDirection = 0
+        lastSeekDirection = 1
+        scrubStartUptimeMillis = 0L
+        lastScrubTickUptimeMillis = 0L
+        onSeekPreviewChanged(SeekPreviewState())
+    }
+
+    private fun publishSeekPreview(
+        activePlayer: Player,
+        anchorMillis: Long,
+        targetMillis: Long,
+        isScrubbing: Boolean,
+        isPendingCommit: Boolean,
+    ) {
+        onSeekPreviewChanged(
+            SeekPreviewState(
+                isVisible = true,
+                isScrubbing = isScrubbing,
+                isPendingCommit = isPendingCommit,
+                direction = lastSeekDirection,
+                anchorPositionMillis = anchorMillis,
+                targetPositionMillis = targetMillis,
+                durationMillis = activePlayer.duration.coerceAtLeast(0L),
+                bufferedPositionMillis = activePlayer.bufferedPosition.coerceAtLeast(0L),
+            ),
+        )
+    }
+
+    private fun commitPendingSeekNow() {
+        val activePlayer = player
+        val target = pendingSeekMillis
+        val anchor = seekAnchorMillis ?: target ?: 0L
+        pendingSeekMillis = null
+        seekAnchorMillis = null
+        activeScrubKeyCode = null
+        activeScrubDirection = 0
+        removeCallbacks(scrubTick)
+        if (activePlayer == null || target == null) {
+            onSeekPreviewChanged(SeekPreviewState())
+            return
+        }
+        activePlayer.seekTo(target)
+        publishSeekPreview(
+            activePlayer = activePlayer,
+            anchorMillis = anchor,
+            targetMillis = target,
+            isScrubbing = false,
+            isPendingCommit = false,
+        )
+        removeCallbacks(hideSeekHud)
+        postDelayed(hideSeekHud, RemoteSeekMath.HUD_LINGER_MILLIS)
+    }
+
+    private fun startLongScrub(keyCode: Int, seekOffset: Long, eventUptime: Long) {
+        val activePlayer = player ?: return
+        if (!activePlayer.isCurrentMediaItemSeekable) return
+        removeCallbacks(commitSeek)
+        removeCallbacks(hideSeekHud)
+        removeCallbacks(scrubTick)
+        val duration = activePlayer.duration.coerceAtLeast(0L)
+        val currentPos = activePlayer.currentPosition.coerceAtLeast(0L)
+        val anchor = seekAnchorMillis ?: currentPos.also { seekAnchorMillis = it }
+        val baseTarget = pendingSeekMillis ?: currentPos
+        val direction = if (seekOffset >= 0L) 1 else -1
+        val stepped = RemoteSeekMath.clampPosition(
+            baseTarget + direction * RemoteSeekMath.SCRUB_INITIAL_STEP_MILLIS,
+            duration,
+        )
+        pendingSeekMillis = stepped
+        activeScrubKeyCode = keyCode
+        activeScrubDirection = direction
+        lastSeekDirection = direction
+        scrubStartUptimeMillis = eventUptime
+        lastScrubTickUptimeMillis = eventUptime
+        publishSeekPreview(
+            activePlayer = activePlayer,
+            anchorMillis = anchor,
+            targetMillis = stepped,
+            isScrubbing = true,
+            isPendingCommit = true,
+        )
+        postDelayed(scrubTick, RemoteSeekMath.SCRUB_TICK_MILLIS)
+    }
+
+    private fun advanceScrubTo(eventUptime: Long) {
+        val activePlayer = player ?: return
+        if (activeScrubKeyCode == null || activeScrubDirection == 0) return
+        val dt = (eventUptime - lastScrubTickUptimeMillis).coerceAtLeast(0L)
+        if (dt == 0L) return
+        val duration = activePlayer.duration.coerceAtLeast(0L)
+        val heldElapsed = (eventUptime - scrubStartUptimeMillis).coerceAtLeast(0L)
+        val currentTarget = pendingSeekMillis ?: activePlayer.currentPosition.coerceAtLeast(0L)
+        val nextTarget = RemoteSeekMath.advanceScrubPosition(
+            currentMillis = currentTarget,
+            direction = activeScrubDirection,
+            deltaWallMillis = dt,
+            heldElapsedMillis = heldElapsed,
+            durationMillis = duration,
+        )
+        lastScrubTickUptimeMillis = eventUptime
+        pendingSeekMillis = nextTarget
+        publishSeekPreview(
+            activePlayer = activePlayer,
+            anchorMillis = seekAnchorMillis ?: activePlayer.currentPosition.coerceAtLeast(0L),
+            targetMillis = nextTarget,
+            isScrubbing = true,
+            isPendingCommit = true,
+        )
+    }
+
+    private fun finishLongScrubAndCommit(keyCode: Int, eventUptime: Long) {
+        if (activeScrubKeyCode != keyCode) return
+        removeCallbacks(scrubTick)
+        if (eventUptime > lastScrubTickUptimeMillis) {
+            advanceScrubTo(eventUptime)
+        }
+        commitPendingSeekNow()
     }
 
     private fun seekBy(offsetMillis: Long) {
         val activePlayer = player ?: return
         if (!activePlayer.isCurrentMediaItemSeekable) return
-        val current = pendingSeekMillis ?: activePlayer.currentPosition
-        val target = (current + offsetMillis).coerceAtLeast(0)
-        pendingSeekMillis = if (activePlayer.duration > 0) target.coerceAtMost(activePlayer.duration) else target
+        removeCallbacks(scrubTick)
+        activeScrubKeyCode = null
+        activeScrubDirection = 0
+        lastSeekDirection = if (offsetMillis >= 0L) 1 else -1
+        val duration = activePlayer.duration.coerceAtLeast(0L)
+        val currentPos = activePlayer.currentPosition.coerceAtLeast(0L)
+        val anchor = if (pendingSeekMillis == null) {
+            currentPos.also { seekAnchorMillis = it }
+        } else {
+            seekAnchorMillis ?: currentPos
+        }
+        val current = pendingSeekMillis ?: currentPos
+        val target = RemoteSeekMath.clampPosition(current + offsetMillis, duration)
+        pendingSeekMillis = target
+        removeCallbacks(hideSeekHud)
         removeCallbacks(commitSeek)
         postDelayed(commitSeek, SEEK_COMMIT_DELAY_MILLIS)
-        if (useController && !isLiveStream) {
-            showController()
-        }
+        publishSeekPreview(
+            activePlayer = activePlayer,
+            anchorMillis = anchor,
+            targetMillis = target,
+            isScrubbing = false,
+            isPendingCommit = true,
+        )
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -142,12 +312,20 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
                     } else if (pressedCommands.containsKey(keyCode)) {
                         val wasLong = pressedCommands[keyCode] == true
                         pressedCommands[keyCode] = true
+                        val eventUptime = event.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                         val longHandler = onLongConfirm
                         if (!wasLong && isConfirm && longHandler != null) {
                             consumedLongCommands.add(keyCode)
                             cancelPendingSeek()
                             lastConfirmUpUptimeMillis = 0L
                             longHandler.invoke()
+                        } else if (seekOffset != null) {
+                            lastConfirmUpUptimeMillis = 0L
+                            if (!wasLong) {
+                                startLongScrub(keyCode, seekOffset, eventUptime)
+                            } else {
+                                advanceScrubTo(eventUptime)
+                            }
                         }
                     }
                 }
@@ -199,9 +377,14 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
                                     }
                                 }
                             }
-                            seekOffset != null -> if (!wasLongPress) {
+                            seekOffset != null -> {
                                 lastConfirmUpUptimeMillis = 0L
-                                seekBy(seekOffset)
+                                if (wasLongPress) {
+                                    val eventUptime = event.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+                                    finishLongScrubAndCommit(keyCode, eventUptime)
+                                } else {
+                                    seekBy(seekOffset)
+                                }
                             }
                             adjacentOffset != null -> if (!wasLongPress) {
                                 cancelPendingSeek()
@@ -224,6 +407,8 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
                                 onOpenMenu()
                             }
                         }
+                    } else if (event.isCanceled && seekOffset != null && activeScrubKeyCode == keyCode) {
+                        cancelPendingSeek()
                     }
                 }
             }
@@ -233,8 +418,8 @@ internal class RemotePlayerView(context: Context) : PlayerView(context) {
     }
 
     internal companion object {
-        const val SEEK_STEP_MILLIS = 5000L
-        const val SEEK_COMMIT_DELAY_MILLIS = 500L
+        const val SEEK_STEP_MILLIS = RemoteSeekMath.STEP_MILLIS
+        const val SEEK_COMMIT_DELAY_MILLIS = RemoteSeekMath.COMMIT_DELAY_MILLIS
         const val DOUBLE_CONFIRM_WINDOW_MILLIS = 320L
     }
 }

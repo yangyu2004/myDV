@@ -36,21 +36,21 @@ class DeviceMemoryIntegrationTest {
         val tier = DeviceMemoryPolicy.resolveTier(projectorSnapshot)
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, tier)
 
-        // 1. MediaCache Disk Bytes: 64MB
-        assertEquals(64L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(tier))
+        // 1. MediaCache Disk Bytes: 256MB
+        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(tier))
 
-        // 2. ExoPlayer TargetBufferBytes: 8MB
-        assertEquals(8 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(tier))
+        // 2. ExoPlayer TargetBufferBytes: 10MB
+        assertEquals(10 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(tier))
 
-        // 3. ExoPlayer Buffer Durations: 4s ~ 12s
+        // 3. ExoPlayer Buffer Durations: 8s ~ 22s
         val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(tier)
-        assertEquals(4_000, minBufferMs)
-        assertEquals(12_000, maxBufferMs)
+        assertEquals(8_000, minBufferMs)
+        assertEquals(22_000, maxBufferMs)
 
-        // 4. VideoPreloader Config: 1 thread, 1.0MB cap, 2 items window
+        // 4. VideoPreloader Config: 1 thread, 3.0MB cap, 2 items window
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(tier)
         assertEquals(1, preloadConfig.threadCount)
-        assertEquals(1L * 1024L * 1024L, preloadConfig.maxPreloadBytes)
+        assertEquals(3L * 1024L * 1024L, preloadConfig.maxPreloadBytes)
         assertEquals(2, preloadConfig.windowSize)
     }
 
@@ -64,12 +64,12 @@ class DeviceMemoryIntegrationTest {
         val tier = DeviceMemoryPolicy.resolveTier(midSnapshot)
         assertEquals(DeviceMemoryPolicy.MemoryTier.MID, tier)
 
-        assertEquals(128L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(tier))
-        assertEquals(24 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(tier))
-        assertEquals(Pair(6_000, 20_000), DeviceMemoryPolicy.resolveBufferDurationsMs(tier))
+        assertEquals(384L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(tier))
+        assertEquals(20 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(tier))
+        assertEquals(Pair(12_000, 32_000), DeviceMemoryPolicy.resolveBufferDurationsMs(tier))
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(tier)
         assertEquals(2, preloadConfig.threadCount)
-        assertEquals(2L * 1024L * 1024L, preloadConfig.maxPreloadBytes)
+        assertEquals(4L * 1024L * 1024L, preloadConfig.maxPreloadBytes)
         assertEquals(3, preloadConfig.windowSize)
     }
 
@@ -83,12 +83,12 @@ class DeviceMemoryIntegrationTest {
         val tier = DeviceMemoryPolicy.resolveTier(highSnapshot)
         assertEquals(DeviceMemoryPolicy.MemoryTier.HIGH, tier)
 
-        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(tier))
+        assertEquals(512L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(tier))
         assertEquals(32 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(tier))
-        assertEquals(Pair(8_000, 24_000), DeviceMemoryPolicy.resolveBufferDurationsMs(tier))
+        assertEquals(Pair(15_000, 40_000), DeviceMemoryPolicy.resolveBufferDurationsMs(tier))
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(tier)
         assertEquals(2, preloadConfig.threadCount)
-        assertEquals(3L * 1024L * 1024L, preloadConfig.maxPreloadBytes)
+        assertEquals(6L * 1024L * 1024L, preloadConfig.maxPreloadBytes)
         assertEquals(5, preloadConfig.windowSize)
     }
 
@@ -165,7 +165,7 @@ class DeviceMemoryIntegrationTest {
             )
         }
         val dummyContext = createDummyContext()
-        assertEquals(8 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
+        assertEquals(10 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
 
         DeviceMemoryPolicy.memorySnapshotReader = DeviceMemoryPolicy.MemorySnapshotReader {
             DeviceMemoryPolicy.DeviceMemorySnapshot(
@@ -174,7 +174,7 @@ class DeviceMemoryIntegrationTest {
                 memoryClassMb = 256,
             )
         }
-        assertEquals(24 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
+        assertEquals(20 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
     }
 
     private fun createDummyContext(): Context {

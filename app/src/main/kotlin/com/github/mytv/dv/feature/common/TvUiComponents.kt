@@ -60,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import coil.transform.CircleCropTransformation
 import com.github.mytv.dv.domain.model.LiveRoom
 import com.github.mytv.dv.domain.model.UserProfile
@@ -303,18 +304,24 @@ internal fun FallbackAsyncImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     circleCrop: Boolean = false,
+    targetSizePx: Pair<Int, Int>? = null,
+    onAllFailed: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val candidates = remember(urls) { urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct() }
     if (candidates.isEmpty()) return
     var candidateIndex by remember(candidates) { mutableIntStateOf(0) }
     val activeUrl = candidates.getOrNull(candidateIndex) ?: return
-    val request = remember(context, activeUrl, circleCrop) {
+    val request = remember(context, activeUrl, circleCrop, targetSizePx) {
         ImageRequest.Builder(context)
             .data(activeUrl)
             .apply {
                 if (circleCrop) {
                     transformations(CircleCropTransformation())
+                }
+                if (targetSizePx != null) {
+                    size(targetSizePx.first, targetSizePx.second)
+                    precision(Precision.INEXACT)
                 }
             }
             .build()
@@ -327,6 +334,8 @@ internal fun FallbackAsyncImage(
         onError = {
             if (candidateIndex + 1 < candidates.size) {
                 candidateIndex += 1
+            } else {
+                onAllFailed?.invoke()
             }
         },
     )

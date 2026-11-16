@@ -9,7 +9,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.github.mytv.dv.domain.danmaku.DanmakuPlaybackSession
 import com.github.mytv.dv.domain.model.VideoItem
 import com.github.mytv.dv.domain.playback.DecoderStrategy
@@ -17,12 +22,16 @@ import com.github.mytv.dv.domain.playback.PlaybackUrlSelector
 import com.github.mytv.dv.feature.common.TvCinemaTokens
 import com.github.mytv.dv.feature.settings.PlaybackSettings
 import com.github.mytv.dv.playback.DecoderCapabilityChecker
+import com.github.mytv.dv.playback.DeviceMemoryPolicy
 import com.github.mytv.dv.playback.MediaCache
+import com.github.mytv.dv.playback.MediaTypeResolver
 import kotlinx.coroutines.delay
 
 private const val INITIAL_OVERLAY_HIDE_MILLIS = 2_800L
 private const val RESUMED_OVERLAY_HIDE_MILLIS = 2_500L
 private const val ACTION_BANNER_DURATION_MILLIS = 1_800L
+private const val COVER_PREWARM_DELAY_MILLIS = 250L
+internal val PLAYER_COVER_TARGET_SIZE = 960 to 540
 
 @UnstableApi
 @Composable
@@ -47,6 +56,8 @@ internal fun VideoPlayerScreen(
     onLongPressToggleCollect: ((VideoItem) -> Boolean)? = null,
     interactionError: String? = null,
     onDismissInteractionError: () -> Unit = {},
+    allowBackClose: Boolean = true,
+    onExitApp: (() -> Unit)? = null,
 ) {
     val danmakuSession = remember(selectedVideoId) { createDanmakuSession(selectedVideoId) }
     val selector = remember { PlaybackUrlSelector() }
@@ -127,6 +138,69 @@ internal fun VideoPlayerScreen(
                 }
         }
     }
+    val context = LocalContext.current
+    val memoryTier = remember(context) { DeviceMemoryPolicy.resolveTier(context) }
+    val (maxPastQueue, maxAheadQueue) = remember(memoryTier) {
+        DeviceMemoryPolicy.resolvePlaylistWindowBounds(memoryTier)
+    }
+    val coverPrewarmCount = remember(memoryTier) {
+        DeviceMemoryPolicy.resolveCoverPrewarmCount(memoryTier)
+    }
+    val currentCoverUrls = remember(selected) { selected?.video?.coverUrls.orEmpty() }
+    val adjacentQueue = remember(
+        items,
+        selectedVideoId,
+        url,
+        settings.quality,
+        settings.decoderStrategy,
+        supportsHardwareHevc,
+        maxPastQueue,
+        maxAheadQueue,
+    ) {
+        val currentUrl = url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?: return@remember emptyList()
+        val index = items.indexOfFirst { it.videoId == selectedVideoId }
+        val currentMime = MediaTypeResolver.inferFromUri(currentUrl.toUri())?.mimeType
+        PlaybackPlaylistPlanner.buildAdjacentWindow(
+            items = items,
+            selectedIndex = index,
+            activeMediaId = selectedVideoId,
+            activeUrl = currentUrl,
+            activeMimeType = currentMime,
+            maxPastItems = maxPastQueue,
+            maxAheadItems = maxAheadQueue,
+        ) { neighbor ->
+            val neighborUrl = selector.selectPlaybackUrls(
+                item = neighbor,
+                quality = settings.quality,
+                strategy = settings.decoderStrategy,
+                deviceSupportsHardwareHevc = supportsHardwareHevc,
+            ).firstOrNull()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?: return@buildAdjacentWindow null
+            val resolved = MediaTypeResolver.inferFromUri(neighborUrl.toUri()) ?: return@buildAdjacentWindow null
+            QueuedMediaItem(
+                mediaId = neighbor.videoId,
+                url = neighborUrl,
+                mimeType = resolved.mimeType,
+            )
+        }.items
+    }
+    LaunchedEffect(items, selectedVideoId, context, coverPrewarmCount) {
+        val index = items.indexOfFirst { it.videoId == selectedVideoId }
+        if (index < 0 || coverPrewarmCount <= 0) return@LaunchedEffect
+        delay(COVER_PREWARM_DELAY_MILLIS)
+        val imageLoader = context.imageLoader
+        items.drop(index + 1).take(coverPrewarmCount).forEach { neighbor ->
+            val coverUrl = neighbor.video?.coverUrls?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+            imageLoader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(coverUrl)
+                    .size(PLAYER_COVER_TARGET_SIZE.first, PLAYER_COVER_TARGET_SIZE.second)
+                    .precision(Precision.INEXACT)
+                    .build(),
+            )
+        }
+    }
     val refreshCurrentUrl: (suspend () -> String?)? = remember(selectedVideoId, onRefreshPlaybackUrl) {
         onRefreshPlaybackUrl?.let { refresh -> { refresh(selectedVideoId) } }
     }
@@ -205,6 +279,10 @@ internal fun VideoPlayerScreen(
         decoderStrategy = settings.decoderStrategy,
         candidateCodecs = candidateCodecs,
         emptyUrlMessage = emptyUrlMessage,
+        coverUrls = currentCoverUrls,
+        adjacentQueue = adjacentQueue,
+        allowBackClose = allowBackClose,
+        onExitApp = onExitApp,
         overlayContent = { overlayState ->
             var isOverlayVisible by remember(selectedVideoId) { mutableStateOf(true) }
             var hadPaused by remember(selectedVideoId) { mutableStateOf(false) }
@@ -237,11 +315,11 @@ internal fun VideoPlayerScreen(
             }
 
             DouyinCenterPlayTriangle(
-                visible = overlayState.isPaused && !overlayState.isDialogOrErrorOpen,
+                visible = overlayState.isPaused && !overlayState.isDialogOrErrorOpen && !overlayState.isSeeking,
             )
             DouyinVideoImmersiveOverlay(
                 video = selected,
-                visible = isOverlayVisible && !overlayState.isDialogOrErrorOpen,
+                visible = isOverlayVisible && !overlayState.isDialogOrErrorOpen && !overlayState.isSeeking,
             )
             DouyinDoubleTapHeartBurst(burstTick = heartBurstTick)
             DouyinActionToastPill(

@@ -3,6 +3,10 @@ package com.github.mytv.dv.feature.player
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -36,6 +41,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -48,6 +54,7 @@ import com.github.mytv.dv.domain.danmaku.DanmakuSettings
 import com.github.mytv.dv.domain.playback.DecoderStrategy
 import com.github.mytv.dv.domain.playback.StreamCodec
 import com.github.mytv.dv.domain.playback.VideoQuality
+import com.github.mytv.dv.feature.common.FallbackAsyncImage
 import com.github.mytv.dv.feature.common.TvPaginationLoadingBar
 import com.github.mytv.dv.playback.DecoderCapabilityChecker
 import com.github.mytv.dv.playback.DeviceMemoryPolicy
@@ -62,6 +69,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 
 internal val NoOpAdjacent: (Int) -> Unit = {}
 
@@ -69,17 +77,102 @@ internal data class PlaybackOverlayState(
     val isPaused: Boolean,
     val interactionTick: Int,
     val isDialogOrErrorOpen: Boolean,
+    val isSeeking: Boolean = false,
 )
 
 private val RANGE_REJECTED_HTTP_CODES = setOf(400, 403, 405, 416, 501)
 
-private const val PLAYER_MIN_BUFFER_MS = 8_000
-private const val PLAYER_MAX_BUFFER_MS = 24_000
 // 350 ms starts "instantly" but on low-end boxes / weak networks every swipe then
 // rebuffer-stutters until the buffer catches up; ~700 ms still feels instant while
-// giving the decoder upstream slack.
+// giving the decoder upstream slack, and 4_000 ms after rebuffer avoids repeating micro-stalls.
 private const val PLAYER_BUFFER_FOR_PLAYBACK_MS = 700
-private const val PLAYER_BUFFER_AFTER_REBUFFER_MS = 2_000
+private const val PLAYER_BUFFER_AFTER_REBUFFER_MS = 4_000
+private const val PLAYER_BACK_BUFFER_MS = 3_000
+private const val PRELOAD_START_MIN_BUFFER_MS = 6_000L
+private const val PRELOAD_BUFFER_WAIT_CAP_MS = 3_500L
+private const val PRELOAD_POLL_INTERVAL_MS = 250L
+private const val COVER_FADE_OUT_MILLIS = 140
+
+private data class PlaybackAttemptKey(
+    val mediaId: String,
+    val url: String?,
+    val probeAttempt: Int,
+    val useSoftwareFallback: Boolean,
+)
+
+private fun computeAudioOnlyReady(player: Player): Boolean {
+    if (player.playbackState != Player.STATE_READY) return false
+    val groups = player.currentTracks.groups
+    return groups.isNotEmpty() && groups.none { it.type == C.TRACK_TYPE_VIDEO }
+}
+
+private fun QueuedMediaItem.toMediaItem(): MediaItem = MediaItem.Builder()
+    .setUri(url)
+    .setMediaId(mediaId)
+    .setMimeType(mimeType)
+    .build()
+
+private fun snapshotPlayerPlaylist(player: Player): List<Pair<String, String?>> =
+    (0 until player.mediaItemCount).map { idx ->
+        val item = player.getMediaItemAt(idx)
+        item.mediaId to item.localConfiguration?.uri?.toString()
+    }
+
+private fun buildDesiredPlaylistWindow(
+    activeMediaId: String,
+    activeUrl: String,
+    activeMimeType: String?,
+    adjacentQueue: List<QueuedMediaItem>,
+    allowAdjacentQueue: Boolean,
+    excludedSpeculativeUrls: Set<String>,
+): Pair<Int, List<QueuedMediaItem>> {
+    val activeEntry = QueuedMediaItem(activeMediaId, activeUrl, activeMimeType)
+    if (!allowAdjacentQueue || adjacentQueue.isEmpty()) {
+        return 0 to listOf(activeEntry)
+    }
+    val filtered = adjacentQueue.mapNotNull { entry ->
+        if (entry.mediaId == activeMediaId) {
+            activeEntry
+        } else if (entry.url in excludedSpeculativeUrls) {
+            null
+        } else {
+            entry
+        }
+    }
+    val activeIdx = filtered.indexOfFirst { it.mediaId == activeMediaId }
+    return if (activeIdx >= 0) activeIdx to filtered else 0 to listOf(activeEntry)
+}
+
+private fun syncPlaylistAroundCurrent(
+    player: Player,
+    desiredItems: List<QueuedMediaItem>,
+    desiredActiveIndex: Int,
+) {
+    val activeEntry = desiredItems.getOrNull(desiredActiveIndex) ?: return
+    val currentIdx = player.currentMediaItemIndex
+    if (currentIdx !in 0 until player.mediaItemCount) return
+    val currentItem = player.getMediaItemAt(currentIdx)
+    if (currentItem.mediaId != activeEntry.mediaId) return
+
+    if (currentIdx > desiredActiveIndex) {
+        player.removeMediaItems(0, currentIdx - desiredActiveIndex)
+    }
+    val updatedIdx = player.currentMediaItemIndex
+    if (updatedIdx !in 0 until player.mediaItemCount) return
+
+    val existingTrailing = ((updatedIdx + 1) until player.mediaItemCount).map { idx ->
+        val item = player.getMediaItemAt(idx)
+        item.mediaId to item.localConfiguration?.uri?.toString()
+    }
+    val desiredTrailing = desiredItems.drop(desiredActiveIndex + 1)
+    val plan = PlaybackPlaylistPlanner.computeTrailingSyncPlan(existingTrailing, desiredTrailing)
+    if (plan.keepTrailingCount < existingTrailing.size) {
+        player.removeMediaItems(updatedIdx + 1 + plan.keepTrailingCount, player.mediaItemCount)
+    }
+    if (plan.itemsToAppend.isNotEmpty()) {
+        player.addMediaItems(plan.itemsToAppend.map { it.toMediaItem() })
+    }
+}
 
 private class ExplicitCloseFlag {
     var value: Boolean = false
@@ -116,6 +209,10 @@ internal fun MediaPlaybackScreen(
     decoderStrategy: DecoderStrategy = DecoderStrategy.SMART,
     candidateCodecs: Map<String, StreamCodec> = emptyMap(),
     emptyUrlMessage: String? = null,
+    coverUrls: List<String> = emptyList(),
+    adjacentQueue: List<QueuedMediaItem> = emptyList(),
+    allowBackClose: Boolean = true,
+    onExitApp: (() -> Unit)? = null,
     overlayContent: (@Composable BoxScope.(PlaybackOverlayState) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -137,8 +234,9 @@ internal fun MediaPlaybackScreen(
                 PLAYER_BUFFER_FOR_PLAYBACK_MS,
                 PLAYER_BUFFER_AFTER_REBUFFER_MS,
             )
-            // Cap buffered bytes so high-bitrate streams cannot balloon the heap
-            // on 2 GB projectors; high-memory boxes keep the uncapped default.
+            // Keep one 5s rewind step buffered while capping total heap allocation
+            // so high-bitrate long streams cannot balloon the 128 MB Dalvik heap.
+            .setBackBuffer(PLAYER_BACK_BUFFER_MS, /* retainBackBufferFromKeyframe = */ true)
             .setTargetBufferBytes(targetBufferBytes)
             .build()
         val codecSelector = DecoderCapabilityChecker.buildMediaCodecSelector(
@@ -157,8 +255,10 @@ internal fun MediaPlaybackScreen(
     var resumeOnStart by remember(player) { mutableStateOf(false) }
     var isPlayerPlayWhenReady by remember(player) { mutableStateOf(true) }
     var playerPlaybackState by remember(player) { mutableIntStateOf(Player.STATE_IDLE) }
-    var hasRenderedFirstFrame by remember(player, mediaId) { mutableStateOf(false) }
-    var isAttemptPrepared by remember(player, mediaId) { mutableStateOf(false) }
+    var renderedAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
+    var preparedAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
+    var recoveredLiveWindowUrl by remember(player) { mutableStateOf<String?>(null) }
+    var isAudioOnlyReady by remember(player) { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
 
     val captureCheckpoint = {
@@ -214,17 +314,39 @@ internal fun MediaPlaybackScreen(
     val activeUrl = candidateUrls.getOrNull(candidateIndex)
 
     var error by remember(mediaId) { mutableStateOf<String?>(null) }
-    var hasAttemptedLiveWindowRecovery by remember(player, activeUrl) { mutableStateOf(false) }
     var typeProbeAttempt by remember(activeUrl, mediaId) { mutableIntStateOf(0) }
     var hasTypeProbeFailed by remember(activeUrl, mediaId) { mutableStateOf(false) }
+    val currentAttemptKey = PlaybackAttemptKey(
+        mediaId = mediaId,
+        url = activeUrl,
+        probeAttempt = typeProbeAttempt,
+        useSoftwareFallback = useSoftwareFallback,
+    )
+    val hasRenderedFirstFrame = renderedAttemptKey == currentAttemptKey
+    val isAttemptPrepared = preparedAttemptKey == currentAttemptKey
+    val latestAttemptKey by rememberUpdatedState(currentAttemptKey)
     var isMenuVisible by remember { mutableStateOf(false) }
     var playerView by remember { mutableStateOf<RemotePlayerView?>(null) }
+    var seekPreview by remember(mediaId) { mutableStateOf(SeekPreviewState()) }
     var hasDanmakuError by remember(mediaId) { mutableStateOf(false) }
     var danmakuRetryTrigger by remember(mediaId) { mutableIntStateOf(0) }
 
+    LaunchedEffect(isExternalOverlayOpen) {
+        if (isExternalOverlayOpen) {
+            playerView?.cancelPendingSeek()
+        }
+    }
+
     val isExplicitlyClosing = remember(mediaId) { ExplicitCloseFlag() }
     val hasAdjacentHandler = onAdjacent !== NoOpAdjacent
+    var preloadResumeTick by remember(player) { mutableIntStateOf(0) }
+    var coverFailed by remember(mediaId, coverUrls) { mutableStateOf(false) }
+    val autoAdvancedRenderedMediaId = remember(player) { AtomicReference<String?>(null) }
+    val failedSpeculativeQueueUrls = remember(player) { mutableSetOf<String>() }
     val advance by rememberUpdatedState(onAdjacent)
+    val currentMediaId by rememberUpdatedState(mediaId)
+    val currentActiveUrl by rememberUpdatedState(activeUrl)
+    val currentAdjacentQueue by rememberUpdatedState(adjacentQueue)
     val currentPreloads by rememberUpdatedState(preloadUrls)
     val currentPreloadQuality by rememberUpdatedState(preloadQuality)
     val currentFallbackUrls by rememberUpdatedState(fallbackUrls)
@@ -306,7 +428,9 @@ internal fun MediaPlaybackScreen(
     val currentHandleFallbackFailure by rememberUpdatedState(::handleFallbackFailure)
     val currentPlaybackFailureMessage by rememberUpdatedState(::playbackFailureMessage)
 
-    BackHandler { if (isMenuVisible) isMenuVisible = false else handleClose() }
+    BackHandler(enabled = isMenuVisible || allowBackClose) {
+        if (isMenuVisible) isMenuVisible = false else handleClose()
+    }
 
     LaunchedEffect(refreshAttempt, mediaId) {
         if (refreshAttempt == 0) return@LaunchedEffect
@@ -363,11 +487,59 @@ internal fun MediaPlaybackScreen(
         // Keep player access on its application looper even when the composition
         // coroutine uses a test/frame continuation interceptor rather than Main.
         withContext(Dispatchers.Main.immediate) {
+            val attemptKey = PlaybackAttemptKey(
+                mediaId = mediaId,
+                url = activeUrl,
+                probeAttempt = typeProbeAttempt,
+                useSoftwareFallback = useSoftwareFallback,
+            )
             error = null
             hasTypeProbeFailed = false
-            hasAttemptedLiveWindowRecovery = false
-            hasRenderedFirstFrame = false
-            isAttemptPrepared = false
+            isAudioOnlyReady = false
+            val currentItem = player.currentMediaItem
+            val isAlreadyAutoActive = !isLive &&
+                currentItem?.mediaId == mediaId &&
+                currentItem.localConfiguration?.uri?.toString() == activeUrl &&
+                typeProbeAttempt == 0 &&
+                candidateIndex == 0 &&
+                !useSoftwareFallback
+            if (isAlreadyAutoActive) {
+                val shouldPlay = if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    player.playWhenReady
+                } else {
+                    resumeOnStart
+                }
+                resumeOnStart = shouldPlay
+                val effectivePlayWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && shouldPlay
+                isPlayerPlayWhenReady = effectivePlayWhenReady
+                if (player.playWhenReady != effectivePlayWhenReady) {
+                    player.playWhenReady = effectivePlayWhenReady
+                }
+                if (autoAdvancedRenderedMediaId.get() == mediaId) {
+                    renderedAttemptKey = attemptKey
+                }
+                preparedAttemptKey = attemptKey
+                val allowQueue = hasAdjacentHandler && !hasAutoRefreshed
+                val (desiredIdx, desiredItems) = buildDesiredPlaylistWindow(
+                    activeMediaId = mediaId,
+                    activeUrl = activeUrl.orEmpty(),
+                    activeMimeType = currentItem.localConfiguration?.mimeType,
+                    adjacentQueue = currentAdjacentQueue,
+                    allowAdjacentQueue = allowQueue,
+                    excludedSpeculativeUrls = failedSpeculativeQueueUrls,
+                )
+                syncPlaylistAroundCurrent(player, desiredItems, desiredIdx)
+                playerPlaybackState = player.playbackState
+                isAudioOnlyReady = computeAudioOnlyReady(player)
+                return@withContext
+            }
+
+            if (renderedAttemptKey == attemptKey) {
+                renderedAttemptKey = null
+            }
+            if (preparedAttemptKey == attemptKey) {
+                preparedAttemptKey = null
+            }
             if (activeUrl == null || (!activeUrl.startsWith("https://") && !activeUrl.startsWith("http://"))) {
                 if (activeUrl != null && candidateIndex + 1 < candidateUrls.size) {
                     candidateIndex++
@@ -393,7 +565,6 @@ internal fun MediaPlaybackScreen(
                 }
                 pendingFallbackPositionMs = null
                 pendingFallbackShouldPlay = null
-                if (!isSameMedia) player.stop()
                 val uri = activeUrl.toUri()
                 val resolution = try {
                     MediaTypeResolver.inferFromUri(uri) ?: runInterruptible(Dispatchers.IO) {
@@ -416,19 +587,92 @@ internal fun MediaPlaybackScreen(
                 resumeOnStart = shouldPlay
                 val effectivePlayWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && shouldPlay
                 isPlayerPlayWhenReady = effectivePlayWhenReady
-                player.setMediaItem(
-                    MediaItem.Builder()
-                        .setUri(activeUrl)
-                        .setMediaId(mediaId)
-                        .setMimeType(resolution.mimeType)
-                        .build(),
-                    position,
+                val allowQueue = !isLive &&
+                    hasAdjacentHandler &&
+                    !useSoftwareFallback &&
+                    candidateIndex == 0 &&
+                    !hasAutoRefreshed &&
+                    typeProbeAttempt == 0
+                val (desiredIdx, desiredItems) = buildDesiredPlaylistWindow(
+                    activeMediaId = mediaId,
+                    activeUrl = activeUrl,
+                    activeMimeType = resolution.mimeType,
+                    adjacentQueue = currentAdjacentQueue,
+                    allowAdjacentQueue = allowQueue,
+                    excludedSpeculativeUrls = failedSpeculativeQueueUrls,
                 )
+                val existingTimelineIndex = if (allowQueue && position == 0L && !isSameMedia) {
+                    PlaybackPlaylistPlanner.findMatchingIndex(
+                        existing = snapshotPlayerPlaylist(player),
+                        targetMediaId = mediaId,
+                        targetUrl = activeUrl,
+                    )
+                } else {
+                    -1
+                }
+                autoAdvancedRenderedMediaId.compareAndSet(mediaId, null)
+                if (existingTimelineIndex >= 0) {
+                    if (existingTimelineIndex != player.currentMediaItemIndex) {
+                        player.seekTo(existingTimelineIndex, position)
+                    } else if (position > 0L) {
+                        player.seekTo(position)
+                    }
+                    syncPlaylistAroundCurrent(player, desiredItems, desiredIdx)
+                } else {
+                    player.setMediaItems(
+                        desiredItems.map { it.toMediaItem() },
+                        desiredIdx,
+                        position,
+                    )
+                }
                 player.prepare()
-                isAttemptPrepared = true
+                preparedAttemptKey = attemptKey
                 player.playWhenReady = effectivePlayWhenReady
                 playerPlaybackState = player.playbackState
+                isAudioOnlyReady = computeAudioOnlyReady(player)
             }
+        }
+    }
+
+    LaunchedEffect(
+        adjacentQueue,
+        mediaId,
+        activeUrl,
+        player,
+        isLive,
+        useSoftwareFallback,
+        candidateIndex,
+        typeProbeAttempt,
+        hasAutoRefreshed,
+        hasAdjacentHandler,
+        isAttemptPrepared,
+    ) {
+        if (
+            !isAttemptPrepared ||
+            isLive ||
+            !hasAdjacentHandler ||
+            useSoftwareFallback ||
+            candidateIndex != 0 ||
+            hasAutoRefreshed ||
+            typeProbeAttempt != 0
+        ) {
+            return@LaunchedEffect
+        }
+        val activeTargetUrl = activeUrl ?: return@LaunchedEffect
+        withContext(Dispatchers.Main.immediate) {
+            val currentItem = player.currentMediaItem ?: return@withContext
+            if (currentItem.mediaId != mediaId || currentItem.localConfiguration?.uri?.toString() != activeTargetUrl) {
+                return@withContext
+            }
+            val (desiredIdx, desiredItems) = buildDesiredPlaylistWindow(
+                activeMediaId = mediaId,
+                activeUrl = activeTargetUrl,
+                activeMimeType = currentItem.localConfiguration?.mimeType,
+                adjacentQueue = adjacentQueue,
+                allowAdjacentQueue = true,
+                excludedSpeculativeUrls = failedSpeculativeQueueUrls,
+            )
+            syncPlaylistAroundCurrent(player, desiredItems, desiredIdx)
         }
     }
 
@@ -486,10 +730,30 @@ internal fun MediaPlaybackScreen(
             withFrameNanos { playerView?.ensurePlayerFocus() }
         }
     }
-    LaunchedEffect(preloadUrls, preloadQuality, preloader) {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            preloader.preload(preloadUrls, preloadQuality)
+    LaunchedEffect(
+        preloadUrls,
+        preloadQuality,
+        preloader,
+        isLive,
+        hasRenderedFirstFrame,
+        error,
+        preloadResumeTick,
+    ) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
+        if (preloadUrls.isEmpty() || error != null) return@LaunchedEffect
+        if (!isLive) {
+            if (!hasRenderedFirstFrame) return@LaunchedEffect
+            withContext(Dispatchers.Main.immediate) {
+                var waitedMs = 0L
+                while (waitedMs < PRELOAD_BUFFER_WAIT_CAP_MS) {
+                    val bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+                    if (bufferedAheadMs >= PRELOAD_START_MIN_BUFFER_MS || !player.playWhenReady) break
+                    delay(PRELOAD_POLL_INTERVAL_MS)
+                    waitedMs += PRELOAD_POLL_INTERVAL_MS
+                }
+            }
         }
+        preloader.preload(preloadUrls, preloadQuality)
     }
     DisposableEffect(preloader) {
         onDispose {
@@ -505,14 +769,37 @@ internal fun MediaPlaybackScreen(
         playerPlaybackState = player.playbackState
         val listener = object : Player.Listener {
             override fun onPlayerError(exception: PlaybackException) {
+                if (!isLive && player.mediaItemCount > 1) {
+                    val queuedUris = currentAdjacentQueue
+                        .filter { it.mediaId != currentMediaId }
+                        .map { it.url }
+                        .toSet()
+                    if (PlaybackPlaylistPlanner.isForeignQueuedSourceError(exception, currentActiveUrl, queuedUris)) {
+                        PlaybackPlaylistPlanner.extractFailingSourceUri(exception)?.let { failingUri ->
+                            failedSpeculativeQueueUrls.add(failingUri)
+                        }
+                        val curIdx = player.currentMediaItemIndex
+                        if (curIdx in 0 until player.mediaItemCount) {
+                            if (curIdx + 1 < player.mediaItemCount) {
+                                player.removeMediaItems(curIdx + 1, player.mediaItemCount)
+                            }
+                            if (curIdx > 0) {
+                                player.removeMediaItems(0, curIdx)
+                            }
+                            player.prepare()
+                            return
+                        }
+                    }
+                }
+                val activeLiveUrl = currentActiveUrl
                 if (isLive && exception.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
-                    !hasAttemptedLiveWindowRecovery &&
+                    recoveredLiveWindowUrl != activeLiveUrl &&
                     player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION) &&
                     player.isCommandAvailable(Player.COMMAND_PREPARE)
                 ) {
                     // The old position no longer exists on the server. Preserve pause intent,
                     // and allow only one automatic recovery for this source until a user retries.
-                    hasAttemptedLiveWindowRecovery = true
+                    recoveredLiveWindowUrl = activeLiveUrl
                     player.seekToDefaultPosition()
                     player.prepare()
                 } else {
@@ -525,8 +812,37 @@ internal fun MediaPlaybackScreen(
                 }
             }
 
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                isAudioOnlyReady = computeAudioOnlyReady(player)
+                val newId = mediaItem?.mediaId
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !isLive && hasAdjacentHandler && newId != null) {
+                    autoAdvancedRenderedMediaId.set(null)
+                    val previousId = currentMediaId
+                    if (newId != previousId) {
+                        renderedAttemptKey = null
+                        val step = PlaybackPlaylistPlanner.computeAutoTransitionStep(
+                            queueMediaIds = currentAdjacentQueue.map { it.mediaId },
+                            previousMediaId = previousId,
+                            newMediaId = newId,
+                        )
+                        advance(step)
+                    }
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                isAudioOnlyReady = computeAudioOnlyReady(player)
+            }
+
             override fun onRenderedFirstFrame() {
-                hasRenderedFirstFrame = true
+                val currentId = player.currentMediaItem?.mediaId
+                if (currentId != null) {
+                    autoAdvancedRenderedMediaId.set(currentId)
+                }
+                val activeAttempt = latestAttemptKey
+                if (currentId == null || currentId == activeAttempt.mediaId) {
+                    renderedAttemptKey = activeAttempt
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -535,6 +851,7 @@ internal fun MediaPlaybackScreen(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 playerPlaybackState = playbackState
+                isAudioOnlyReady = computeAudioOnlyReady(player)
                 if (playbackState == Player.STATE_ENDED) advance(1)
             }
         }
@@ -551,7 +868,9 @@ internal fun MediaPlaybackScreen(
                     ignoreInitialStart = false
                 } else {
                     if (resumeOnStart) player.play()
-                    preloader.preload(currentPreloads, currentPreloadQuality)
+                    if (currentPreloads.isNotEmpty() && !currentPreloads.all { it.isBlank() }) {
+                        preloadResumeTick++
+                    }
                 }
             }
         }
@@ -600,6 +919,7 @@ internal fun MediaPlaybackScreen(
                     onConfirmInteraction = { interactionTick++ }
                     this.onDoubleConfirm = currentDoubleConfirm
                     this.onLongConfirm = currentLongConfirm
+                    this.onSeekPreviewChanged = { seekPreview = it }
                     onOpenMenu = {
                         val override = currentMenuKeyOverride
                         if (override != null) {
@@ -629,6 +949,10 @@ internal fun MediaPlaybackScreen(
                 view.shouldAutoFocus = shouldOwnFocus
                 view.onDoubleConfirm = currentDoubleConfirm
                 view.onLongConfirm = currentLongConfirm
+                view.onSeekPreviewChanged = { seekPreview = it }
+                if (isLive && seekPreview.isVisible) {
+                    seekPreview = SeekPreviewState()
+                }
                 view.setShowFastForwardButton(!isLive)
                 view.setShowRewindButton(!isLive)
                 if (shouldOwnFocus && !view.hasFocus()) {
@@ -642,9 +966,35 @@ internal fun MediaPlaybackScreen(
                 it.onConfirmInteraction = {}
                 it.onDoubleConfirm = null
                 it.onLongConfirm = null
+                it.onSeekPreviewChanged = {}
                 it.player = null
             },
         )
+        AnimatedVisibility(
+            visible = !hasRenderedFirstFrame &&
+                !isAudioOnlyReady &&
+                error == null &&
+                coverUrls.isNotEmpty() &&
+                !coverFailed &&
+                !isWaitingForNextVideo,
+            enter = EnterTransition.None,
+            exit = fadeOut(animationSpec = tween(durationMillis = COVER_FADE_OUT_MILLIS)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            ) {
+                FallbackAsyncImage(
+                    urls = coverUrls,
+                    contentScale = ContentScale.Fit,
+                    targetSizePx = PLAYER_COVER_TARGET_SIZE,
+                    modifier = Modifier.fillMaxSize(),
+                    onAllFailed = { coverFailed = true },
+                )
+            }
+        }
         if (!isLive && danmakuSession != null && danmakuSettings.isEnabled && danmakuSettings.opacity > 0f) {
             key(mediaId) {
                 PlayerDanmakuOverlay(
@@ -658,8 +1008,9 @@ internal fun MediaPlaybackScreen(
                 )
             }
         }
+        val isDialogOrErrorOpen = error != null || isMenuVisible || isExternalOverlayOpen
+        val seekHudVisible = !isLive && seekPreview.isVisible && !isDialogOrErrorOpen && !isWaitingForNextVideo
         if (overlayContent != null) {
-            val isDialogOrErrorOpen = error != null || isMenuVisible || isExternalOverlayOpen
             val isPaused = !isPlayerPlayWhenReady &&
                 playerPlaybackState != Player.STATE_IDLE &&
                 error == null
@@ -668,9 +1019,14 @@ internal fun MediaPlaybackScreen(
                     isPaused = isPaused,
                     interactionTick = interactionTick,
                     isDialogOrErrorOpen = isDialogOrErrorOpen,
+                    isSeeking = seekHudVisible,
                 ),
             )
         }
+        PlaybackSeekHud(
+            state = seekPreview,
+            visible = seekHudVisible,
+        )
         if (isWaitingForNextVideo && error == null && !isMenuVisible) {
             TvPaginationLoadingBar(
                 text = "正在加载下一条精彩视频…",
@@ -690,11 +1046,12 @@ internal fun MediaPlaybackScreen(
                 onRetry = {
                     val priorError = error
                     error = null
-                    hasAttemptedLiveWindowRecovery = false
+                    recoveredLiveWindowUrl = null
                     useSoftwareFallback = false
                     hasAttemptedSoftwareFallback = false
-                    hasRenderedFirstFrame = false
-                    isAttemptPrepared = false
+                    renderedAttemptKey = null
+                    preparedAttemptKey = null
+                    isAudioOnlyReady = false
                     pendingFallbackPositionMs = null
                     pendingFallbackShouldPlay = null
                     notifiedFallbackToasts.clear()
@@ -720,6 +1077,9 @@ internal fun MediaPlaybackScreen(
                 onDetails = onDetails,
                 onSettings = onSettings,
                 onRetryDanmaku = { danmakuRetryTrigger++ },
+                allowClosePlayer = allowBackClose,
+                onExitApp = onExitApp,
+                onSkipNext = if (!isLive && onAdjacent !== NoOpAdjacent) ({ onAdjacent(1) }) else null,
             )
         }
     }

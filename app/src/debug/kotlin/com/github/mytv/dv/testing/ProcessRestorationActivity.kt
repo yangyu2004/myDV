@@ -26,6 +26,7 @@ import com.github.mytv.dv.auth.SessionStorageException
 import com.github.mytv.dv.auth.SessionStore
 import com.github.mytv.dv.data.VideoRepository
 import com.github.mytv.dv.domain.danmaku.DanmakuSettings
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.feature.browser.BrowserContent
 import com.github.mytv.dv.feature.browser.BrowserViewModel
 import com.github.mytv.dv.feature.player.VideoDetailDialog
@@ -83,7 +84,11 @@ class ProcessRestorationActivity : ComponentActivity() {
                     BrowserContent(
                         model,
                         state,
-                        PlaybackSettings(preloadCount = 1, danmaku = DanmakuSettings(isEnabled = false)),
+                        PlaybackSettings(
+                            preloadCount = 1,
+                            danmaku = DanmakuSettings(isEnabled = false),
+                            browseMode = BrowseMode.GRID_LIST,
+                        ),
                         cache,
                         {},
                         {},

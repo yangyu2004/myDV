@@ -10,9 +10,13 @@ import com.github.mytv.dv.domain.danmaku.DanmakuSettings
 import com.github.mytv.dv.domain.danmaku.DanmakuSpeed
 import com.github.mytv.dv.domain.playback.DecoderStrategy
 import com.github.mytv.dv.domain.playback.VideoQuality
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.domain.settings.ThemeMode
 import com.github.mytv.dv.feature.common.formatCount
 import com.github.mytv.dv.feature.common.formatDurationMillis
+import com.github.mytv.dv.domain.playback.InMemoryRecommendationHistoryStore
+import com.github.mytv.dv.domain.playback.RecommendationHistorySnapshot
+import com.github.mytv.dv.feature.browser.PreferencesRecommendationHistoryStore
 import com.github.mytv.dv.feature.settings.AppearanceSettings
 import com.github.mytv.dv.feature.settings.AppearanceSettingsStore
 import com.github.mytv.dv.feature.settings.PlaybackSettings
@@ -53,10 +57,12 @@ class SettingsAndStorageResilienceTest {
                 "hidePortraitVideos" to "bad-bool",
                 "playbackSpeed" to 42f,
                 "decoderStrategy" to "BROKEN_DECODER",
+                "browseMode" to "UNKNOWN_BROWSE_MODE",
                 "theme" to "BROKEN_THEME",
                 "dynamicColor" to "bad-bool",
             ),
         )
+        assertEquals(BrowseMode.DIRECT_FEED, PlaybackSettings().browseMode)
         assertEquals(PlaybackSettings(), PlaybackSettingsStore { corruptedPrefs }.read())
         assertEquals(AppearanceSettings(), AppearanceSettingsStore { corruptedPrefs }.read())
 
@@ -68,6 +74,7 @@ class SettingsAndStorageResilienceTest {
             playbackSpeed = 1.5f,
             shouldHidePortraitVideos = true,
             decoderStrategy = DecoderStrategy.SOFTWARE_FIRST,
+            browseMode = BrowseMode.GRID_LIST,
             danmaku = DanmakuSettings(
                 isEnabled = false,
                 opacity = 0.75f,
@@ -91,6 +98,32 @@ class SettingsAndStorageResilienceTest {
         val systemAppearance = AppearanceSettings(themeMode = ThemeMode.SYSTEM, isDynamicColorEnabled = false)
         appearanceStore.save(systemAppearance)
         assertEquals(systemAppearance, appearanceStore.read())
+    }
+
+    @Test fun recommendationHistorySnapshotStoreHandlesCorruptionTrimmingAndRoundTrip() {
+        assertEquals(RecommendationHistorySnapshot(), PreferencesRecommendationHistoryStore.decodeSnapshot(""))
+        assertEquals(RecommendationHistorySnapshot(), PreferencesRecommendationHistoryStore.decodeSnapshot("{not-json"))
+
+        val clamped = PreferencesRecommendationHistoryStore.decodeSnapshot(
+            """{"watched":["v1","","v1","v2"],"offset":999}""",
+        )
+        assertEquals(setOf("v1", "v2"), clamped.watchedIds)
+        assertEquals(12L, clamped.coldStartOffset)
+
+        val negativeOffset = PreferencesRecommendationHistoryStore.decodeSnapshot(
+            """{"watched":["v1"],"offset":-5}""",
+        )
+        assertEquals(0L, negativeOffset.coldStartOffset)
+
+        val overLimitIds = (1..1050).map { "vid_$it" }.toSet()
+        val encoded = PreferencesRecommendationHistoryStore.encodeSnapshot(
+            RecommendationHistorySnapshot(watchedIds = overLimitIds, coldStartOffset = 6L),
+        )
+        val decoded = PreferencesRecommendationHistoryStore.decodeSnapshot(encoded)
+        assertEquals(1000, decoded.watchedIds.size)
+        assertEquals(6L, decoded.coldStartOffset)
+        assertEquals(false, decoded.watchedIds.contains("vid_1"))
+        assertEquals(true, decoded.watchedIds.contains("vid_1050"))
     }
 
     @Test fun tvUiFormattersRenderHumanReadableCountsAndDurations() {

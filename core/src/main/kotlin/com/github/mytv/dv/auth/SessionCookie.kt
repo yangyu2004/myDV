@@ -21,6 +21,7 @@ class SessionCookie private constructor(private val values: Map<String, String>,
     override fun toString(): String = "SessionCookie([REDACTED])"
 
     companion object {
+        val EMPTY: SessionCookie = SessionCookie(emptyMap())
         private val COOKIE_NAME = Regex("[A-Za-z0-9_!#$%&'*+.^`|~-]+")
         private const val COOKIE_HEADER_PREFIX = "cookie:"
 

@@ -2,6 +2,8 @@ package com.github.mytv.dv.feature.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,6 +29,7 @@ import com.github.mytv.dv.feature.common.TvActionButton
 import com.github.mytv.dv.feature.common.TvErrorBanner
 import com.github.mytv.dv.feature.common.TvModalDialog
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CookieLoginDialog(
     isLoading: Boolean,
@@ -34,6 +37,7 @@ fun CookieLoginDialog(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
     onSwitchToWebQr: (() -> Unit)? = null,
+    onSwitchToPairing: (() -> Unit)? = null,
 ) {
     // Credentials are deliberately not saved through rememberSaveable or saved instance state.
     var cookieHeader by remember { mutableStateOf("") }
@@ -86,12 +90,26 @@ fun CookieLoginDialog(
                 }
             }
             error?.let { TvErrorBanner(it) }
-            if (onSwitchToWebQr != null) {
-                TvActionButton(
-                    text = "切换网页直扫登录",
-                    enabled = !isLoading,
-                    onClick = onSwitchToWebQr,
-                )
+            if (onSwitchToWebQr != null || onSwitchToPairing != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (onSwitchToWebQr != null) {
+                        TvActionButton(
+                            text = "切换网页直扫登录",
+                            enabled = !isLoading,
+                            onClick = onSwitchToWebQr,
+                        )
+                    }
+                    if (onSwitchToPairing != null) {
+                        TvActionButton(
+                            text = "手机扫码登录",
+                            enabled = !isLoading,
+                            onClick = onSwitchToPairing,
+                        )
+                    }
+                }
             }
         }
     }

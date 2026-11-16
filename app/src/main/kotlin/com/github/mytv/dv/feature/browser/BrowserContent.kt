@@ -53,13 +53,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
+import com.github.mytv.dv.domain.pagination.PageLoadError
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.feature.common.TvActionButton
 import com.github.mytv.dv.feature.common.TvBrandBadge
 import com.github.mytv.dv.feature.common.TvCinemaTokens
 import com.github.mytv.dv.feature.common.TvModalDialog
+import com.github.mytv.dv.feature.common.TvStatusCard
 import com.github.mytv.dv.feature.common.TvUserAvatar
 import com.github.mytv.dv.feature.input.RemoteKeyBindings
 import com.github.mytv.dv.feature.library.LibraryScreen
+import com.github.mytv.dv.feature.library.message
 import com.github.mytv.dv.feature.navigation.ConfirmExitBackHandler
 import com.github.mytv.dv.feature.navigation.NavigationDrawerDialog
 import com.github.mytv.dv.feature.player.LivePlayerScreen
@@ -81,9 +85,33 @@ internal fun BrowserContent(
     isExternalDialogVisible: Boolean = false,
     onExit: () -> Unit = {},
     onAbout: () -> Unit = {},
+    onToggleBrowseMode: (() -> Unit)? = null,
+    shouldOpenNavigationDrawer: Boolean = false,
+    onConsumeOpenNavigationDrawer: () -> Unit = {},
+    onOpenLogin: (() -> Unit)? = null,
+    onStartPairing: (() -> Unit)? = null,
+    onOpenWebQr: (() -> Unit)? = null,
+    onRetrySavedSession: (() -> Unit)? = null,
 ) {
     key(state.currentUser?.userId, state.navigationSessionId) {
-        AccountBrowserContent(model, state, settings, cache, onSettings, onSearch, isExternalDialogVisible, onExit, onAbout)
+        AccountBrowserContent(
+            model = model,
+            state = state,
+            settings = settings,
+            cache = cache,
+            onSettings = onSettings,
+            onSearch = onSearch,
+            isExternalDialogVisible = isExternalDialogVisible,
+            onExit = onExit,
+            onAbout = onAbout,
+            onToggleBrowseMode = onToggleBrowseMode,
+            shouldOpenNavigationDrawer = shouldOpenNavigationDrawer,
+            onConsumeOpenNavigationDrawer = onConsumeOpenNavigationDrawer,
+            onOpenLogin = onOpenLogin,
+            onStartPairing = onStartPairing,
+            onOpenWebQr = onOpenWebQr,
+            onRetrySavedSession = onRetrySavedSession,
+        )
     }
 }
 
@@ -99,6 +127,13 @@ private fun AccountBrowserContent(
     isExternalDialogVisible: Boolean,
     onExit: () -> Unit,
     onAbout: () -> Unit,
+    onToggleBrowseMode: (() -> Unit)?,
+    shouldOpenNavigationDrawer: Boolean,
+    onConsumeOpenNavigationDrawer: () -> Unit,
+    onOpenLogin: (() -> Unit)?,
+    onStartPairing: (() -> Unit)?,
+    onOpenWebQr: (() -> Unit)?,
+    onRetrySavedSession: (() -> Unit)?,
 ) {
     var isNavigationVisible by rememberSaveable { mutableStateOf(false) }
     val navigationButton = remember { FocusRequester() }
@@ -108,6 +143,16 @@ private fun AccountBrowserContent(
     var hasGridChildFocus by remember { mutableStateOf(false) }
     var menuKeyPressed by remember { mutableStateOf(false) }
     val isPlaying = state.playingVideoId != null || state.playingLiveRoom != null
+    val isImmersiveRecommendedRoot = settings.browseMode == BrowseMode.DIRECT_FEED &&
+        state.section == BrowserSection.RECOMMENDED &&
+        !state.hasPreviousPage
+
+    LaunchedEffect(shouldOpenNavigationDrawer) {
+        if (shouldOpenNavigationDrawer) {
+            onConsumeOpenNavigationDrawer()
+            isNavigationVisible = true
+        }
+    }
 
     var previousPageEntryId by remember { mutableLongStateOf(state.pageEntryId) }
     var previousSection by remember { mutableStateOf(state.section) }
@@ -135,7 +180,7 @@ private fun AccountBrowserContent(
         state.currentUser != null &&
             state.section == BrowserSection.RECOMMENDED &&
             !state.hasPreviousPage &&
-            !isPlaying &&
+            (!isPlaying || (isImmersiveRecommendedRoot && state.playingVideoId != null && state.playingLiveRoom == null)) &&
             !state.isRestoringPage &&
             state.restorationError == null &&
             !state.isDetailVisible &&
@@ -207,6 +252,33 @@ private fun AccountBrowserContent(
     val activeMediaId = state.playingVideoId ?: state.playingLiveRoom?.roomId
     if (activeMediaId != null && state.pageEntryId != 0L) {
         lastPlayedItemByPage[state.pageEntryId] = activeMediaId
+    }
+
+    LaunchedEffect(
+        isImmersiveRecommendedRoot,
+        state.currentUser?.userId,
+        state.pageEntryId,
+        state.videos.items,
+        state.playingVideoId,
+        state.playingLiveRoom,
+        state.isRestoringPage,
+        state.restorationError,
+    ) {
+        if (!isImmersiveRecommendedRoot ||
+            state.currentUser == null ||
+            state.isRestoringPage ||
+            state.restorationError != null ||
+            state.playingVideoId != null ||
+            state.playingLiveRoom != null
+        ) {
+            return@LaunchedEffect
+        }
+        val items = state.videos.items
+        if (items.isEmpty()) return@LaunchedEffect
+        val preferredId = lastPlayedItemByPage[state.pageEntryId]
+        val targetVideo = items.firstOrNull { it.videoId == preferredId } ?: items.first()
+        lastPlayedItemByPage[state.pageEntryId] = targetVideo.videoId
+        model.playVideo(targetVideo)
     }
 
     LaunchedEffect(state.retainedPageIds) {
@@ -344,6 +416,20 @@ private fun AccountBrowserContent(
                 onToggleDetails = model::toggleVideoDetail,
                 interactionError = state.interactionError,
                 onDismissInteractionError = model::dismissInteractionError,
+                allowBackClose = !isImmersiveRecommendedRoot,
+                onExitApp = onExit,
+            )
+            isImmersiveRecommendedRoot -> ImmersiveFeedStatusView(
+                state = state,
+                onRetry = model::refresh,
+                onLoadMore = model::loadNextPage,
+                onOpenNavigation = {
+                    shouldRestoreNavigationFocus = true
+                    isNavigationVisible = true
+                },
+                onSettings = onSettings,
+                focusRequester = navigationButton,
+                onOpenLogin = onOpenLogin,
             )
             else -> Column(
                 Modifier
@@ -362,6 +448,7 @@ private fun AccountBrowserContent(
                         playbackCheckpoints.remove(currentPageId)
                         model.returnToCurrentUser()
                     },
+                    onOpenLogin = onOpenLogin,
                     onSearch = onSearch,
                     onSettings = onSettings,
                 )
@@ -395,6 +482,10 @@ private fun AccountBrowserContent(
                                 overrideReturnKey = overrideReturnKey,
                                 onOverrideReturnConsumed = consumeOverride,
                                 focusSelectedTab = isTabSwitch,
+                                onOpenLogin = onOpenLogin,
+                                onStartPairing = onStartPairing,
+                                onOpenWebQr = onOpenWebQr,
+                                onRetrySavedSession = onRetrySavedSession,
                             )
                         } else {
                             DiscoveryScreen(
@@ -415,6 +506,10 @@ private fun AccountBrowserContent(
                                 onSearchLanding = model::showSearchLanding,
                                 overrideReturnKey = overrideReturnKey,
                                 onOverrideReturnConsumed = consumeOverride,
+                                onOpenLogin = onOpenLogin,
+                                onStartPairing = onStartPairing,
+                                onOpenWebQr = onOpenWebQr,
+                                onRetrySavedSession = onRetrySavedSession,
                             )
                         }
                     }
@@ -452,15 +547,176 @@ private fun AccountBrowserContent(
         NavigationDrawerDialog(
             state.section,
             onSelect = { section ->
-                playbackCheckpoints.remove(state.pageEntryId)
-                shouldRestoreNavigationFocus = true
-                isNavigationVisible = false
-                model.selectSection(section)
+                if (
+                    section == BrowserSection.RECOMMENDED &&
+                    isImmersiveRecommendedRoot &&
+                    state.playingVideoId != null
+                ) {
+                    isNavigationVisible = false
+                } else {
+                    playbackCheckpoints.remove(state.pageEntryId)
+                    shouldRestoreNavigationFocus = true
+                    isNavigationVisible = false
+                    model.selectSection(section)
+                }
             },
             onSettings = { isNavigationVisible = false; onSettings() },
             onDismiss = { isNavigationVisible = false },
             onAbout = { isNavigationVisible = false; onAbout() },
+            browseMode = settings.browseMode,
+            onToggleBrowseMode = onToggleBrowseMode?.let { toggle ->
+                {
+                    val closingImmersivePlayer =
+                        isImmersiveRecommendedRoot && state.playingVideoId != null
+                    isNavigationVisible = false
+                    toggle()
+                    if (closingImmersivePlayer) {
+                        playbackCheckpoints.remove(state.pageEntryId)
+                        model.closePlayer()
+                    }
+                }
+            },
+            isGuest = state.isGuest,
+            canRetrySavedSession = state.canRetrySavedSession,
+            onLogin = onOpenLogin?.let { openLogin ->
+                {
+                    isNavigationVisible = false
+                    openLogin()
+                }
+            },
+            onRetrySavedSession = onRetrySavedSession?.let { retry ->
+                {
+                    isNavigationVisible = false
+                    retry()
+                }
+            },
         )
+    }
+}
+
+@Composable
+private fun ImmersiveFeedStatusView(
+    state: BrowserUiState,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpenNavigation: () -> Unit,
+    onSettings: () -> Unit,
+    focusRequester: FocusRequester,
+    onOpenLogin: (() -> Unit)? = null,
+) {
+    val error = state.discoveryError ?: state.videos.error?.message(state.isGuest)
+    val isLoading = state.videos.isLoading || (state.videos.items.isNotEmpty() && error == null)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            isLoading -> Surface(
+                modifier = Modifier.widthIn(max = 460.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(34.dp),
+                        color = TvCinemaTokens.CoralRed,
+                        strokeWidth = 3.dp,
+                    )
+                    Text(
+                        text = if (state.videos.items.isNotEmpty()) "正在进入直刷播放…" else "正在加载推荐视频…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvActionButton(
+                            text = "导航菜单",
+                            leadingGlyph = "☰",
+                            onClick = onOpenNavigation,
+                            modifier = Modifier.focusRequester(focusRequester),
+                        )
+                        TvActionButton(
+                            text = "播放设置",
+                            leadingGlyph = "⚙",
+                            onClick = onSettings,
+                        )
+                    }
+                }
+            }
+            error != null -> Column(
+                modifier = Modifier.widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TvStatusCard(
+                    title = "推荐视频加载失败",
+                    subtitle = error,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvActionButton(
+                        text = "重试加载",
+                        isPrimary = true,
+                        onClick = onRetry,
+                        modifier = Modifier.focusRequester(focusRequester),
+                    )
+                    if (state.isGuest && state.videos.error == PageLoadError.LOGIN_REQUIRED && onOpenLogin != null) {
+                        TvActionButton(
+                            text = "登录账号",
+                            onClick = onOpenLogin,
+                        )
+                    }
+                    TvActionButton(
+                        text = "导航菜单",
+                        leadingGlyph = "☰",
+                        onClick = onOpenNavigation,
+                    )
+                    TvActionButton(
+                        text = "播放设置",
+                        leadingGlyph = "⚙",
+                        onClick = onSettings,
+                    )
+                }
+            }
+            else -> Column(
+                modifier = Modifier.widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TvStatusCard(
+                    title = "当前暂无可播推荐视频",
+                    subtitle = if (state.videos.hasMore) {
+                        "本页视频可能均被过滤，可继续加载下一批或刷新重试"
+                    } else {
+                        "可刷新推荐列表，或通过导航切换其他频道/多列片库"
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvActionButton(
+                        text = if (state.videos.hasMore) "加载下一批" else "刷新推荐",
+                        isPrimary = true,
+                        onClick = if (state.videos.hasMore) onLoadMore else onRetry,
+                        modifier = Modifier.focusRequester(focusRequester),
+                    )
+                    TvActionButton(
+                        text = "导航菜单",
+                        leadingGlyph = "☰",
+                        onClick = onOpenNavigation,
+                    )
+                    TvActionButton(
+                        text = "播放设置",
+                        leadingGlyph = "⚙",
+                        onClick = onSettings,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -470,6 +726,7 @@ private fun BrowserTopBar(
     navigationButton: FocusRequester,
     onOpenDrawer: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenLogin: (() -> Unit)?,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -566,9 +823,16 @@ private fun BrowserTopBar(
                 Spacer(Modifier.weight(1f))
                 val currentUser = state.currentUser
                 if (isWideTvHeader && currentUser != null && state.section != BrowserSection.LIBRARY) {
-                    val nicknameLabel = currentUser.nickname.ifBlank { "已登录" }
+                    val nicknameLabel = if (state.isGuest) {
+                        "游客 · 登录"
+                    } else {
+                        currentUser.nickname.ifBlank { "已登录" }
+                    }
+                    val accountDescription = if (state.isGuest) "游客模式，点击登录" else "个人中心：$nicknameLabel"
                     Surface(
-                        onClick = onOpenLibrary,
+                        onClick = {
+                            if (state.isGuest && onOpenLogin != null) onOpenLogin() else onOpenLibrary()
+                        },
                         shape = CircleShape,
                         color = when {
                             isUserFocused -> if (isDark) TvCinemaTokens.DarkFocused else MaterialTheme.colorScheme.primaryContainer
@@ -587,7 +851,7 @@ private fun BrowserTopBar(
                                 scaleX = userScale
                                 scaleY = userScale
                             }
-                            .semantics { contentDescription = "个人中心：$nicknameLabel" },
+                            .semantics { contentDescription = accountDescription },
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),

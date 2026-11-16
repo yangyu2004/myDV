@@ -34,8 +34,13 @@ internal fun PlaybackErrorAndMenuDialog(
     onDetails: (() -> Unit)?,
     onSettings: (() -> Unit)?,
     onRetryDanmaku: () -> Unit,
+    allowClosePlayer: Boolean = true,
+    onExitApp: (() -> Unit)? = null,
+    onSkipNext: (() -> Unit)? = null,
 ) {
     val defaultDialogFocus = remember { FocusRequester() }
+    val dismissAction = if (allowClosePlayer) onClosePlayer else (onExitApp ?: onClosePlayer)
+    val dismissLabel = if (allowClosePlayer) "返回列表" else "退出应用"
     LaunchedEffect(error != null, isMenuVisible) {
         withFrameNanos { runCatching { defaultDialogFocus.requestFocus() } }
     }
@@ -43,7 +48,7 @@ internal fun PlaybackErrorAndMenuDialog(
     TvModalDialog(
         title = if (error != null) "播放提示" else "播放菜单",
         maxWidth = 620.dp,
-        onDismissRequest = { if (error != null) onClosePlayer() else onResumePlay() },
+        onDismissRequest = { if (error != null) dismissAction() else onResumePlay() },
         confirmButton = when {
             canRetryError -> ({
                 TvActionButton(
@@ -65,13 +70,13 @@ internal fun PlaybackErrorAndMenuDialog(
         },
         dismissButton = {
             TvActionButton(
-                text = "返回列表",
+                text = dismissLabel,
                 modifier = if (!canRetryError && !isMenuVisible) {
                     Modifier.focusRequester(defaultDialogFocus)
                 } else {
                     Modifier
                 },
-                onClick = onClosePlayer,
+                onClick = dismissAction,
             )
         },
     ) {
@@ -89,8 +94,11 @@ internal fun PlaybackErrorAndMenuDialog(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val showNavigation = onOpenNavigation != null && (isMenuVisible || !allowClosePlayer)
+            val showSkipNext = error != null && onSkipNext != null
             val hasSecondaryActions =
-                (isMenuVisible && onOpenNavigation != null) ||
+                showNavigation ||
+                    showSkipNext ||
                     onDetails != null ||
                     onSettings != null ||
                     (isMenuVisible && hasDanmakuError)
@@ -99,11 +107,18 @@ internal fun PlaybackErrorAndMenuDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (isMenuVisible && onOpenNavigation != null) {
+                    if (showSkipNext) {
+                        TvActionButton(
+                            text = "跳过此视频",
+                            leadingGlyph = "↓",
+                            onClick = { onResumePlay(); onSkipNext?.invoke() },
+                        )
+                    }
+                    if (showNavigation) {
                         TvActionButton(
                             text = "打开导航",
                             leadingGlyph = "☰",
-                            onClick = { onResumePlay(); onOpenNavigation() },
+                            onClick = { onResumePlay(); onOpenNavigation?.invoke() },
                         )
                     }
                     if (onDetails != null) {

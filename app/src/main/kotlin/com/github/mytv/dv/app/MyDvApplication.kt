@@ -12,6 +12,7 @@ import com.github.mytv.dv.auth.SessionRepository
 import com.github.mytv.dv.data.ApplicationServices
 import com.github.mytv.dv.domain.search.SearchHistoryRepository
 import com.github.mytv.dv.feature.browser.PreferencesInteractionStateStore
+import com.github.mytv.dv.feature.browser.PreferencesRecommendationHistoryStore
 import com.github.mytv.dv.feature.search.PreferencesSearchHistoryStore
 import com.github.mytv.dv.network.WebClientProfile
 import com.github.mytv.dv.playback.DeviceMemoryPolicy
@@ -30,6 +31,7 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
             EncryptedSessionStore(this),
             prepareCookie = services.sessionBootstrap::prepareCookie,
             fetchCurrentUser = services.videos::fetchCurrentUser,
+            prepareGuestCookie = services.sessionBootstrap::prepareGuestCookie,
         )
     }
     private val _mediaCache = lazy { MediaCache(this, cookieProvider = { sessions.activeCookieHeader }) }
@@ -40,6 +42,7 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
 
     val searchHistory by lazy { SearchHistoryRepository(PreferencesSearchHistoryStore(this)) }
     val interactionState by lazy { PreferencesInteractionStateStore(this) }
+    val recommendationHistory by lazy { PreferencesRecommendationHistoryStore(this) }
 
     private val imageHttpClient by lazy { createImageHttpClient() }
     private var activeImageLoader: ImageLoader? = null

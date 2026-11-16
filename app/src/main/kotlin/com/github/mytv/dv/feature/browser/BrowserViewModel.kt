@@ -17,8 +17,11 @@ import com.github.mytv.dv.domain.pagination.PageLoadError
 import com.github.mytv.dv.domain.pagination.PaginatedListController
 import com.github.mytv.dv.domain.pagination.PaginatedListState
 import com.github.mytv.dv.domain.playback.DecoderStrategy
+import com.github.mytv.dv.domain.playback.InMemoryRecommendationHistoryStore
 import com.github.mytv.dv.domain.playback.PlaybackUrlSelector
+import com.github.mytv.dv.domain.playback.RecommendationDeduplicator
 import com.github.mytv.dv.domain.playback.RecommendationFilter
+import com.github.mytv.dv.domain.playback.RecommendationHistoryStore
 import com.github.mytv.dv.domain.playback.VideoQuality
 import com.github.mytv.dv.domain.search.InMemorySearchHistoryStore
 import com.github.mytv.dv.domain.search.SearchHistoryRepository
@@ -55,12 +58,16 @@ class BrowserViewModel(
     private val interactionStore: InteractionStateStore = InMemoryInteractionStateStore(),
     private val interactionRetryDelaysMs: List<Long> = DEFAULT_INTERACTION_RETRY_DELAYS_MS,
     private val enableWriteInteractions: Boolean = true,
+    private val recommendationHistory: RecommendationHistoryStore = InMemoryRecommendationHistoryStore(),
+    private val allowGuestMode: Boolean = false,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(BrowserUiState())
     val state = mutableState.asStateFlow()
     private var session: AuthenticatedSession? = null
     private var sessionVerificationJob: Deferred<Boolean>? = null
     private val sessionVerificationMutex = Mutex()
+    private val guestBootstrapMutex = Mutex()
+    @Volatile private var deferImmediateGuestBootstrap = false
     private var detailJob: Job? = null
     private var profileJob: Job? = null
     private val historyWrites = linkedMapOf<String, Job>()
@@ -121,6 +128,14 @@ class BrowserViewModel(
         mutableState.update { it.copy(interactionError = null) }
     }
 
+    fun dismissNotice() {
+        mutableState.update { it.copy(noticeMessage = null) }
+    }
+
+    fun dismissAuthenticationError() {
+        mutableState.update { it.copy(authenticationError = null) }
+    }
+
     private suspend fun changeSearchHistory(action: suspend () -> Unit) {
         try {
             action()
@@ -132,8 +147,10 @@ class BrowserViewModel(
 
     private fun publishVideoPage(page: PaginatedListState<VideoItem>) {
         if (page.error == PageLoadError.LOGIN_REQUIRED && pageRestoration == null) {
-            handleLoginExpired()
-            return
+            if (session?.isGuest != true) {
+                handleLoginExpired()
+                return
+            }
         }
         val hasInteractionOverrides =
             likedOverrides.isNotEmpty() || collectedOverrides.isNotEmpty() || followedOverrides.isNotEmpty()
@@ -259,7 +276,7 @@ class BrowserViewModel(
     }
 
     fun likeVideo(videoId: String) {
-        if (!enableWriteInteractions) return
+        if (!enableWriteInteractions || session?.isGuest == true) return
         val currentItem = findKnownVideo(videoId)
         if (currentItem?.isLiked == true) {
             if (likedOverrides[videoId] != true) {
@@ -273,7 +290,7 @@ class BrowserViewModel(
 
     fun toggleVideoLike(videoId: String): Boolean {
         val currentLiked = likedOverrides[videoId] ?: findKnownVideo(videoId)?.isLiked ?: false
-        if (!enableWriteInteractions) return currentLiked
+        if (!enableWriteInteractions || session?.isGuest == true) return currentLiked
         val targetLiked = !currentLiked
         setVideoLikedOptimistic(videoId, liked = targetLiked)
         return targetLiked
@@ -281,7 +298,7 @@ class BrowserViewModel(
 
     fun toggleVideoCollect(videoId: String): Boolean {
         val currentCollected = collectedOverrides[videoId] ?: findKnownVideo(videoId)?.isCollected ?: false
-        if (!enableWriteInteractions) return currentCollected
+        if (!enableWriteInteractions || session?.isGuest == true) return currentCollected
         val targetCollected = !currentCollected
         setVideoCollectedOptimistic(videoId, collected = targetCollected)
         return targetCollected
@@ -290,6 +307,7 @@ class BrowserViewModel(
     fun toggleUserFollow(user: UserProfile): Boolean {
         if (!enableWriteInteractions) return user.isFollowed
         val activeSession = session ?: return user.isFollowed
+        if (activeSession.isGuest) return user.isFollowed
         if (user.userId.isBlank() || user.userId == activeSession.user.userId) return user.isFollowed
         val currentFollowed = followedOverrides[user.userId] ?: findKnownUser(user.userId)?.isFollowed ?: user.isFollowed
         val targetFollowed = !currentFollowed
@@ -433,7 +451,7 @@ class BrowserViewModel(
     }
 
     private suspend fun checkSessionTrulyExpired(activeSession: AuthenticatedSession): Boolean {
-        if (session !== activeSession || activeSession.cookie.isEmpty) return false
+        if (session !== activeSession || activeSession.isGuest || activeSession.cookie.isEmpty) return false
         val deferred = sessionVerificationMutex.withLock {
             if (session !== activeSession) return false
             val existing = sessionVerificationJob
@@ -578,26 +596,102 @@ class BrowserViewModel(
         }
     }
 
-    fun restoreSession() = authenticate(shouldRestoreNavigation = true) { sessions.restoreSession() }
-    fun signIn(cookieHeader: String) = authenticate { sessions.signIn(cookieHeader) }
+    private data class AuthOutcome(
+        val session: AuthenticatedSession? = null,
+        val canRetrySavedSession: Boolean = false,
+        val noticeMessage: String? = null,
+    )
 
-    private fun authenticate(shouldRestoreNavigation: Boolean = false, block: suspend () -> AuthenticatedSession?) {
-        if (!shouldRestoreNavigation) {
-            savedState.remove<ArrayList<String>>(NAVIGATION_STATE_KEY)
-            savedState.remove<String>(NAVIGATION_SESSION_KEY)
+    fun restoreSession() {
+        if (!allowGuestMode) {
+            authenticate(shouldRestoreNavigation = true) { sessions.restoreSession() }
+            return
         }
-        cancelHistoryWrites()
-        cancelInteractionWrites()
-        profileJob?.cancel()
+        authenticateWithOutcome(shouldRestoreNavigation = true) {
+            try {
+                val saved = sessions.restoreSession()
+                if (saved != null) {
+                    AuthOutcome(session = saved)
+                } else {
+                    AuthOutcome(session = sessions.startGuestSession(allowFallbackEmptyCookie = true))
+                }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: ApiException.LoginRequired) {
+                runCatching { sessions.signOut() }
+                AuthOutcome(
+                    session = sessions.startGuestSession(allowFallbackEmptyCookie = true),
+                    noticeMessage = "登录状态已失效，当前以游客模式浏览",
+                )
+            } catch (_: ApiException.Business) {
+                runCatching { sessions.signOut() }
+                AuthOutcome(
+                    session = sessions.startGuestSession(allowFallbackEmptyCookie = true),
+                    noticeMessage = "登录状态已失效，当前以游客模式浏览",
+                )
+            } catch (_: ApiException) {
+                // Keep saved cookie intact on transient failures while letting the user watch as a guest.
+                AuthOutcome(
+                    session = sessions.startGuestSession(allowFallbackEmptyCookie = true),
+                    canRetrySavedSession = true,
+                    noticeMessage = "暂无法验证已保存账号，当前以游客模式浏览",
+                )
+            }
+        }
+    }
+
+    fun signIn(cookieHeader: String) {
+        val wasGuest = session?.isGuest == true
+        authenticateWithOutcome(
+            shouldRestoreNavigation = false,
+            preserveExistingSessionOnFailure = wasGuest,
+        ) {
+            AuthOutcome(session = sessions.signIn(cookieHeader))
+        }
+    }
+
+    private fun authenticate(shouldRestoreNavigation: Boolean = false, block: suspend () -> AuthenticatedSession?) =
+        authenticateWithOutcome(shouldRestoreNavigation) { AuthOutcome(session = block()) }
+
+    private fun authenticateWithOutcome(
+        shouldRestoreNavigation: Boolean = false,
+        preserveExistingSessionOnFailure: Boolean = false,
+        block: suspend () -> AuthOutcome,
+    ) {
+        if (!preserveExistingSessionOnFailure) {
+            if (!shouldRestoreNavigation) {
+                savedState.remove<ArrayList<String>>(NAVIGATION_STATE_KEY)
+                savedState.remove<String>(NAVIGATION_SESSION_KEY)
+            }
+            cancelHistoryWrites()
+            cancelInteractionWrites()
+            profileJob?.cancel()
+            pageScope?.cancel()
+            liveJob?.cancel()
+            suggestionJob?.cancel()
+            detailJob?.cancel()
+        }
         authenticationJob?.cancel()
-        pageScope?.cancel()
-        liveJob?.cancel()
-        suggestionJob?.cancel()
-        detailJob?.cancel()
         authenticationJob = viewModelScope.launch {
             mutableState.update { it.copy(isAuthenticating = true, authenticationError = null, isLoadingProfile = false) }
             try {
-                session = block()
+                val outcome = block()
+                if (preserveExistingSessionOnFailure) {
+                    if (!shouldRestoreNavigation) {
+                        savedState.remove<ArrayList<String>>(NAVIGATION_STATE_KEY)
+                        savedState.remove<String>(NAVIGATION_SESSION_KEY)
+                    }
+                    cancelHistoryWrites()
+                    cancelInteractionWrites()
+                    profileJob?.cancel()
+                    pageScope?.cancel()
+                    liveJob?.cancel()
+                    suggestionJob?.cancel()
+                    detailJob?.cancel()
+                }
+                session = outcome.session
+                val activeSession = session
+                deferImmediateGuestBootstrap = activeSession?.let { it.isGuest && it.cookie.isEmpty } == true
                 val checkpoint = if (shouldRestoreNavigation) {
                     savedState.get<ArrayList<String>>(NAVIGATION_STATE_KEY)?.let(BrowserNavigationCheckpoint::decode)
                 } else {
@@ -609,24 +703,28 @@ class BrowserViewModel(
                     null
                 }
                 clearNavigation()
-                loadInteractionsForAccount(session?.user?.userId)
-                val canRestoreCheckpoint = session != null && checkpoint != null && checkpoint.accountId == session?.user?.userId
+                loadInteractionsForAccount(if (activeSession?.isGuest == true) null else activeSession?.user?.userId)
+                val canRestoreCheckpoint =
+                    activeSession != null && checkpoint != null && checkpoint.accountId == activeSession.user.userId
                 val navigationSessionId = when {
-                    session == null -> ""
+                    activeSession == null -> ""
                     canRestoreCheckpoint -> savedNavigationSessionId ?: UUID.randomUUID().toString()
                     else -> UUID.randomUUID().toString()
                 }
-                if (session != null) {
+                if (activeSession != null) {
                     savedState[NAVIGATION_SESSION_KEY] = navigationSessionId
                 }
                 mutableState.value = BrowserUiState(
-                    currentUser = session?.user,
-                    viewedUser = session?.user,
+                    currentUser = activeSession?.user,
+                    isGuest = activeSession?.isGuest == true,
+                    canRetrySavedSession = outcome.canRetrySavedSession,
+                    noticeMessage = outcome.noticeMessage,
+                    viewedUser = activeSession?.user,
                     searchHistory = searchHistory.queries.value,
                     searchHistoryError = mutableState.value.searchHistoryError,
                     navigationSessionId = navigationSessionId,
                 )
-                if (session != null) {
+                if (activeSession != null) {
                     if (canRestoreCheckpoint) restoreNavigation(checkpoint!!)
                     else selectSection(BrowserSection.RECOMMENDED)
                 }
@@ -638,8 +736,31 @@ class BrowserViewModel(
         }
     }
 
+    private suspend fun enterGuestSessionAfterAccountCleanup(
+        noticeMessage: String? = null,
+        searchHistoryError: String? = mutableState.value.searchHistoryError,
+    ): Boolean {
+        if (!allowGuestMode) return false
+        val guestSession = sessions.startGuestSession(allowFallbackEmptyCookie = true) ?: return false
+        session = guestSession
+        deferImmediateGuestBootstrap = guestSession.isGuest && guestSession.cookie.isEmpty
+        val navigationSessionId = UUID.randomUUID().toString()
+        savedState[NAVIGATION_SESSION_KEY] = navigationSessionId
+        mutableState.value = BrowserUiState(
+            currentUser = guestSession.user,
+            isGuest = true,
+            viewedUser = guestSession.user,
+            noticeMessage = noticeMessage,
+            searchHistory = searchHistory.queries.value,
+            searchHistoryError = searchHistoryError,
+            navigationSessionId = navigationSessionId,
+        )
+        selectSection(BrowserSection.RECOMMENDED)
+        return true
+    }
+
     private fun handleLoginExpired(expiredSession: AuthenticatedSession? = session) {
-        if (expiredSession == null || session !== expiredSession) return
+        if (expiredSession == null || expiredSession.isGuest || session !== expiredSession) return
         cancelHistoryWrites()
         cancelInteractionWrites()
         sessionVerificationJob?.cancel()
@@ -658,13 +779,16 @@ class BrowserViewModel(
         val expiredMessage = PageLoadError.LOGIN_REQUIRED.message()
         mutableState.value = BrowserUiState(
             isAuthenticating = true,
-            authenticationError = expiredMessage,
+            authenticationError = if (allowGuestMode) null else expiredMessage,
             searchHistory = searchHistory.queries.value,
             searchHistoryError = mutableState.value.searchHistoryError,
         )
         authenticationJob = viewModelScope.launch {
             try {
                 sessions.signOut()
+                if (enterGuestSessionAfterAccountCleanup(noticeMessage = "登录已失效，当前以游客模式继续浏览")) {
+                    return@launch
+                }
                 mutableState.update { it.copy(isAuthenticating = false, authenticationError = expiredMessage) }
             } catch (_: SessionStorageException) {
                 mutableState.update {
@@ -678,7 +802,8 @@ class BrowserViewModel(
     }
 
     fun signOut() {
-        val signingOutAccountId = session?.user?.userId
+        val wasGuest = session?.isGuest == true
+        val signingOutAccountId = session?.user?.userId?.takeUnless { wasGuest }
         cancelHistoryWrites()
         cancelInteractionWrites()
         sessionVerificationJob?.cancel()
@@ -695,17 +820,22 @@ class BrowserViewModel(
         followedOverrides.clear()
         if (!signingOutAccountId.isNullOrBlank()) {
             interactionStore.clear(signingOutAccountId)
+            recommendationHistory.clear(signingOutAccountId)
         }
         clearNavigation()
         mutableState.value = BrowserUiState(isAuthenticating = true, searchHistory = searchHistory.queries.value)
         authenticationJob = viewModelScope.launch {
             val historyCleared = runCatching { searchHistory.clearSearches() }.isSuccess
             runCatching { withContext(Dispatchers.IO) { onSignOutCleanup() } }
+            val historyError = if (historyCleared) null else "无法读写搜索历史，请重试"
             try {
                 sessions.signOut()
+                if (enterGuestSessionAfterAccountCleanup(searchHistoryError = historyError)) {
+                    return@launch
+                }
                 mutableState.value = BrowserUiState(
                     searchHistory = searchHistory.queries.value,
-                    searchHistoryError = if (historyCleared) null else "无法读写搜索历史，请重试",
+                    searchHistoryError = historyError,
                 )
             } catch (_: SessionStorageException) {
                 mutableState.update { it.copy(isAuthenticating = false, authenticationError = "无法清除本机登录信息，请重试") }
@@ -714,6 +844,7 @@ class BrowserViewModel(
     }
 
     fun openUser(user: UserProfile) {
+        deferImmediateGuestBootstrap = false
         val activeSession = session ?: return
         if (user.userId != activeSession.user.userId && !user.secureUserId.matches(IDENTIFIER_REGEX)) return
         val current = mutableState.value
@@ -768,6 +899,7 @@ class BrowserViewModel(
         val activeSession = session ?: return
         val user = mutableState.value.viewedUser ?: activeSession.user
         val isOwner = user.userId == activeSession.user.userId
+        if (activeSession.isGuest && isOwner) return
         if (!isOwner && tab != LibraryTab.PUBLISHED) return
         stopPageWork()
         if (previousPages.isEmpty()) rootPages.remove(BrowserSection.LIBRARY)
@@ -817,7 +949,8 @@ class BrowserViewModel(
                 LibraryTab.FOLLOWING -> error("Handled above")
             }
             val controller = PaginatedListController<VideoItem>({ it.videoId }) { cursor ->
-                repository.fetchVideos(library, activeSession.cookie, user, cursor)
+                val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+                repository.fetchVideos(library, effectiveSession.cookie, user, cursor)
             }
             videoPages = controller
             scope.launch { controller.state.collect(::publishVideoPage) }
@@ -837,7 +970,8 @@ class BrowserViewModel(
         mutableState.update { it.copy(isLoadingProfile = true, profileError = null) }
         profileJob = viewModelScope.launch {
             try {
-                val profile = applyUserOverride(repository.fetchUserProfile(activeSession.cookie, user.secureUserId))
+                val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+                val profile = applyUserOverride(repository.fetchUserProfile(effectiveSession.cookie, user.secureUserId))
                 if (profile.userId != user.userId) throw ApiException.InvalidResponse()
                 if (session === activeSession && mutableState.value.pageEntryId == entryId) {
                     mutableState.update { it.copy(viewedUser = profile, isLoadingProfile = false) }
@@ -863,6 +997,7 @@ class BrowserViewModel(
     }
 
     fun refresh() {
+        deferImmediateGuestBootstrap = false
         autoFilteredRecommendationLoads = 0
         val current = mutableState.value
         if (pageRestoration != null) {
@@ -911,8 +1046,11 @@ class BrowserViewModel(
             showVideoDetail()
         }
         ensurePlayerAheadBuffer()
+        if (current.section == BrowserSection.RECOMMENDED) {
+            recommendationHistory.recordWatched(activeSession.user.userId, selected.videoId)
+        }
         val authorId = selected.author?.userId ?: return
-        if (!authorId.matches(VIDEO_ID_REGEX) || !selected.videoId.matches(VIDEO_ID_REGEX) || activeSession.cookie.isEmpty) return
+        if (activeSession.isGuest || !authorId.matches(VIDEO_ID_REGEX) || !selected.videoId.matches(VIDEO_ID_REGEX) || activeSession.cookie.isEmpty) return
         if (historyWrites[selected.videoId]?.isActive == true) return
         // Best effort, bounded in-flight writes. Never replay an old account's writes after sign-in.
         if (historyWrites.size >= MAX_PENDING_HISTORY_WRITES) {
@@ -1098,12 +1236,25 @@ class BrowserViewModel(
         }
         when (section) {
             BrowserSection.LIBRARY -> {
-                mutableState.update { it.copy(viewedUser = activeSession.user) }
-                selectTab(LibraryTab.PUBLISHED)
+                mutableState.update { it.copy(viewedUser = activeSession.user, selectedTab = LibraryTab.PUBLISHED) }
+                if (!activeSession.isGuest) {
+                    selectTab(LibraryTab.PUBLISHED)
+                } else {
+                    videoPages = null
+                    followingPages = null
+                    mutableState.update {
+                        it.copy(
+                            videos = PaginatedListState(),
+                            following = PaginatedListState(),
+                        )
+                    }
+                    publishNavigationState()
+                    return
+                }
             }
             BrowserSection.RECOMMENDED -> {
                 val scope = resetPageScope()
-                startVideoPages(scope) { repository.fetchRecommendations(activeSession.cookie, it) }
+                startVideoPages(scope, createRecommendationLoader(activeSession))
             }
             BrowserSection.SEARCH -> {
                 if (mutableState.value.searchQuery.isNotBlank()) {
@@ -1123,6 +1274,7 @@ class BrowserViewModel(
     }
 
     fun search(keyword: String) {
+        deferImmediateGuestBootstrap = false
         val activeSession = session ?: return
         val query = keyword.trim()
         if (query.isBlank() || query.length > 200 || query.any { it.isISOControl() }) {
@@ -1152,11 +1304,15 @@ class BrowserViewModel(
             )
         }
         val scope = resetPageScope()
-        startVideoPages(scope) { repository.searchVideos(activeSession.cookie, query, it) }
+        startVideoPages(scope) { cursor ->
+            val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+            repository.searchVideos(effectiveSession.cookie, query, cursor)
+        }
         publishNavigationState()
     }
 
     fun showSearchLanding() {
+        deferImmediateGuestBootstrap = false
         if (session == null) return
         if (mutableState.value.section != BrowserSection.SEARCH || previousPages.isNotEmpty()) saveRootPage()
         previousPages.clear()
@@ -1193,8 +1349,9 @@ class BrowserViewModel(
         suggestionJob = viewModelScope.launch {
             delay(250)
             try {
-                val suggestions = repository.fetchSearchSuggestions(activeSession.cookie, query)
-                if (session === activeSession) {
+                val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+                val suggestions = repository.fetchSearchSuggestions(effectiveSession.cookie, query)
+                if (session === activeSession || (activeSession.isGuest && session?.isGuest == true)) {
                     mutableState.update { it.copy(suggestions = suggestions) }
                 }
             } catch (exception: CancellationException) {
@@ -1233,15 +1390,16 @@ class BrowserViewModel(
         isLoadingHotSearches = true
         scope.launch {
             try {
-                val words = repository.fetchHotSearches(activeSession.cookie)
-                if (session === activeSession) {
+                val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+                val words = repository.fetchHotSearches(effectiveSession.cookie)
+                if (session === activeSession || (activeSession.isGuest && session?.isGuest == true)) {
                     isLoadingHotSearches = false
                     mutableState.update { it.copy(hotSearches = words, discoveryError = null) }
                 }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: ApiException) {
-                if (session === activeSession) {
+                if (session === activeSession || (activeSession.isGuest && session?.isGuest == true)) {
                     isLoadingHotSearches = false
                     mutableState.update { it.copy(discoveryError = "热搜暂时无法加载，仍可输入关键词搜索") }
                 }
@@ -1251,6 +1409,11 @@ class BrowserViewModel(
 
     private fun loadLiveRooms() {
         val activeSession = session ?: return
+        if (activeSession.isGuest) {
+            liveJob?.cancel()
+            mutableState.update { it.copy(liveRooms = emptyList(), isLoadingLiveRooms = false, discoveryError = null) }
+            return
+        }
         liveJob?.cancel()
         liveJob = viewModelScope.launch {
             mutableState.update { it.copy(isLoadingLiveRooms = true, discoveryError = null) }
@@ -1297,6 +1460,55 @@ class BrowserViewModel(
             )
         }
         return scope
+    }
+
+    private suspend fun ensureGuestBootstrappedIfNeeded(activeSession: AuthenticatedSession): AuthenticatedSession {
+        if (!activeSession.isGuest || !activeSession.cookie.isEmpty) return activeSession
+        return guestBootstrapMutex.withLock {
+            val current = session ?: return@withLock activeSession
+            if (current !== activeSession || !current.isGuest || !current.cookie.isEmpty) {
+                return@withLock current
+            }
+            if (deferImmediateGuestBootstrap) {
+                deferImmediateGuestBootstrap = false
+                return@withLock current
+            }
+            val upgraded = sessions.startGuestSession(allowFallbackEmptyCookie = false) ?: return@withLock current
+            if (session === activeSession) {
+                session = upgraded
+                upgraded
+            } else {
+                session ?: upgraded
+            }
+        }
+    }
+
+    private fun createRecommendationLoader(activeSession: AuthenticatedSession): suspend (Long) -> Page<VideoItem> {
+        val accountId = activeSession.user.userId
+        var sessionExcludedIds = emptySet<String>()
+        var sessionColdStartOffset = 0L
+        return { cursor ->
+            if (cursor == 0L) {
+                val snapshot = recommendationHistory.read(accountId)
+                sessionExcludedIds = snapshot.watchedIds
+                sessionColdStartOffset = snapshot.coldStartOffset
+            }
+            val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+            RecommendationDeduplicator.loadFilteredPage(
+                requestCursor = cursor,
+                excludedIds = sessionExcludedIds,
+                coldStartOffset = sessionColdStartOffset,
+                isVisibleCandidate = { item ->
+                    !shouldHidePortraitVideos || item.video?.let { video -> video.width >= video.height } == true
+                },
+                fetchPage = { targetCursor ->
+                    repository.fetchRecommendations(effectiveSession.cookie, targetCursor)
+                },
+                onColdStartOffsetResolved = { resolvedOffset ->
+                    recommendationHistory.updateColdStartOffset(accountId, resolvedOffset)
+                },
+            )
+        }
     }
 
     private fun startVideoPages(scope: CoroutineScope, loadPage: suspend (Long) -> Page<VideoItem>) {
@@ -1458,7 +1670,8 @@ class BrowserViewModel(
     }
 
     private fun restoreNavigation(checkpoint: BrowserNavigationCheckpoint) {
-        val account = session?.user ?: return
+        val activeSession = session ?: return
+        val account = activeSession.user
         val navSessionId = mutableState.value.navigationSessionId
         fun snapshot(route: BrowserPageRoute): BrowserPageSnapshot {
             val author = if (route.authorId == account.userId || route.authorId.isEmpty()) account
@@ -1468,6 +1681,7 @@ class BrowserViewModel(
                 BrowserUiState(
                     pageEntryId = route.pageEntryId,
                     currentUser = account,
+                    isGuest = activeSession.isGuest,
                     viewedUser = author,
                     section = route.section,
                     selectedTab = route.selectedTab,
@@ -1505,14 +1719,21 @@ class BrowserViewModel(
         scope.launch {
             try {
                 if (route.section == BrowserSection.LIVE) {
-                    val rooms = repository.fetchFollowedLiveRooms(account.cookie)
-                    val room = route.playingLiveRoomId?.let { id ->
-                        rooms.firstOrNull { it.roomId == id } ?: throw ApiException.InvalidResponse()
+                    if (account.isGuest) {
+                        mutableState.update { it.copy(liveRooms = emptyList(), playingLiveRoom = null) }
+                    } else {
+                        val rooms = repository.fetchFollowedLiveRooms(account.cookie)
+                        val room = route.playingLiveRoomId?.let { id ->
+                            rooms.firstOrNull { it.roomId == id } ?: throw ApiException.InvalidResponse()
+                        }
+                        mutableState.update { it.copy(liveRooms = rooms, playingLiveRoom = room) }
                     }
-                    mutableState.update { it.copy(liveRooms = rooms, playingLiveRoom = room) }
                 } else if (route.section == BrowserSection.SEARCH && route.searchQuery.isEmpty()) {
-                    val words = repository.fetchHotSearches(account.cookie)
+                    val effectiveSession = ensureGuestBootstrappedIfNeeded(account)
+                    val words = repository.fetchHotSearches(effectiveSession.cookie)
                     mutableState.update { it.copy(hotSearches = words) }
+                } else if (account.isGuest && route.section == BrowserSection.LIBRARY && (mutableState.value.viewedUser ?: account.user).userId == account.user.userId) {
+                    mutableState.update { it.copy(videos = PaginatedListState(), following = PaginatedListState()) }
                 } else if (route.section == BrowserSection.LIBRARY && route.selectedTab == LibraryTab.FOLLOWING) {
                     require(mutableState.value.viewedUser?.userId == account.user.userId)
                     val controller = PaginatedListController<UserProfile>({ it.userId }) { cursor ->
@@ -1535,9 +1756,10 @@ class BrowserViewModel(
                     val author = mutableState.value.viewedUser ?: account.user
                     require(route.section != BrowserSection.LIBRARY || author.userId == account.user.userId || route.selectedTab == LibraryTab.PUBLISHED)
                     val controller = PaginatedListController<VideoItem>({ it.videoId }) { cursor ->
+                        val effectiveSession = ensureGuestBootstrappedIfNeeded(account)
                         when (route.section) {
-                            BrowserSection.RECOMMENDED -> repository.fetchRecommendations(account.cookie, cursor)
-                            BrowserSection.SEARCH -> repository.searchVideos(account.cookie, route.searchQuery, cursor)
+                            BrowserSection.RECOMMENDED -> repository.fetchRecommendations(effectiveSession.cookie, cursor)
+                            BrowserSection.SEARCH -> repository.searchVideos(effectiveSession.cookie, route.searchQuery, cursor)
                             BrowserSection.LIBRARY -> repository.fetchVideos(
                                 when (route.selectedTab) {
                                     LibraryTab.PUBLISHED -> VideoLibrary.PUBLISHED
@@ -1546,7 +1768,7 @@ class BrowserViewModel(
                                     LibraryTab.HISTORY -> VideoLibrary.HISTORY
                                     LibraryTab.FOLLOWING -> error("Handled above")
                                 },
-                                account.cookie,
+                                effectiveSession.cookie,
                                 author,
                                 cursor,
                             )
@@ -1567,11 +1789,13 @@ class BrowserViewModel(
                 videoPages?.state?.value?.let(::publishVideoPage)
                 persistNavigation()
                 if (route.isDetailVisible && route.playingVideoId != null) showVideoDetail()
-                if (route.section == BrowserSection.LIBRARY) refreshViewedUserProfile()
+                if (route.section == BrowserSection.LIBRARY && !(account.isGuest && (mutableState.value.viewedUser ?: account.user).userId == account.user.userId)) {
+                    refreshViewedUserProfile()
+                }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: ApiException.LoginRequired) {
-                handleLoginExpired(account)
+                if (account.isGuest) reportPageRestorationFailure() else handleLoginExpired(account)
             } catch (_: ApiException) {
                 reportPageRestorationFailure()
             } catch (_: IllegalArgumentException) {

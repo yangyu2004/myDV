@@ -8,6 +8,7 @@ import com.github.mytv.dv.domain.danmaku.DanmakuSettings
 import com.github.mytv.dv.domain.danmaku.DanmakuSpeed
 import com.github.mytv.dv.domain.playback.DecoderStrategy
 import com.github.mytv.dv.domain.playback.VideoQuality
+import com.github.mytv.dv.domain.settings.BrowseMode
 
 data class PlaybackSettings(
     val quality: VideoQuality = VideoQuality.AUTO,
@@ -16,6 +17,7 @@ data class PlaybackSettings(
     val shouldHidePortraitVideos: Boolean = false,
     val danmaku: DanmakuSettings = DanmakuSettings(),
     val decoderStrategy: DecoderStrategy = DecoderStrategy.SMART,
+    val browseMode: BrowseMode = BrowseMode.DIRECT_FEED,
 ) {
     init {
         require(preloadCount in SUPPORTED_PRELOAD_COUNTS)
@@ -65,6 +67,8 @@ class PlaybackSettingsStore internal constructor(
                 .takeIf { it in PlaybackSettings.SUPPORTED_SPEEDS } ?: 1f,
             decoderStrategy = runCatching { prefs.getString("decoderStrategy", DecoderStrategy.SMART.name) }.getOrNull()
                 ?.let { name -> DecoderStrategy.entries.firstOrNull { it.name == name } } ?: DecoderStrategy.SMART,
+            browseMode = runCatching { prefs.getString("browseMode", BrowseMode.DIRECT_FEED.name) }.getOrNull()
+                ?.let { name -> BrowseMode.entries.firstOrNull { it.name == name } } ?: BrowseMode.DIRECT_FEED,
         )
     }.getOrElse { PlaybackSettings() }
 
@@ -82,6 +86,7 @@ class PlaybackSettingsStore internal constructor(
                 putFloat("playbackSpeed", settings.playbackSpeed)
                 putBoolean("hidePortraitVideos", settings.shouldHidePortraitVideos)
                 putString("decoderStrategy", settings.decoderStrategy.name)
+                putString("browseMode", settings.browseMode.name)
             }
         }
     }

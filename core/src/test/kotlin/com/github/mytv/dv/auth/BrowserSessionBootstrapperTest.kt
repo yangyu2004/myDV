@@ -183,4 +183,21 @@ class BrowserSessionBootstrapperTest {
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
     }
+
+    @Test fun `prepareGuestCookie bootstraps visitor session without requiring account cookie`() = runBlocking<Unit> {
+        assertFailsWith<ApiException.LoginRequired> { bootstrap.prepareCookie(SessionCookie.EMPTY) }
+        registration.enqueue(MockResponse().addHeader("Set-Cookie", "ttwid=guest-device; Path=/").setBody("{}"))
+        landing.enqueue(MockResponse().addHeader("Set-Cookie", "UIFID=guest-ui; Path=/")
+            .setBody("""<script>{"msToken":"guest-token","odin_tt":"guest-odin","user_unique_id":"99887766"}</script>"""))
+
+        val guestCookie = bootstrap.prepareGuestCookie()
+        assertEquals("guest-device", guestCookie.getValue("ttwid"))
+        assertEquals("guest-token", guestCookie.getValue("msToken"))
+        assertEquals("verify_synthetic", guestCookie.getValue("s_v_web_id"))
+        assertEquals("guest-ui", guestCookie.getValue("UIFID"))
+        assertEquals("99887766", guestCookie.webId)
+        assertNull(guestCookie.getValue("sessionid"))
+        assertNull(registration.takeRequest().getHeader("Cookie"))
+        assertTrue(landing.takeRequest().getHeader("Cookie")!!.contains("ttwid=guest-device"))
+    }
 }

@@ -40,18 +40,21 @@ class DeviceMemoryPolicyTest {
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, tier)
 
         val diskBytes = DeviceMemoryPolicy.resolveMediaCacheDiskBytes(projectorSnapshot)
-        assertEquals(64L * 1024L * 1024L, diskBytes) // 64 MB
+        assertEquals(256L * 1024L * 1024L, diskBytes) // 256 MB
 
         val targetBufferBytes = DeviceMemoryPolicy.resolveTargetBufferBytes(projectorSnapshot)
-        assertEquals(8 * 1024 * 1024, targetBufferBytes) // 8 MB
+        assertEquals(10 * 1024 * 1024, targetBufferBytes) // 10 MB
 
         val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(projectorSnapshot)
-        assertEquals(4_000, minBufferMs)
-        assertEquals(12_000, maxBufferMs)
+        assertEquals(8_000, minBufferMs)
+        assertEquals(22_000, maxBufferMs)
+
+        assertEquals(0 to 1, DeviceMemoryPolicy.resolvePlaylistWindowBounds(tier))
+        assertEquals(1, DeviceMemoryPolicy.resolveCoverPrewarmCount(tier))
 
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(projectorSnapshot)
         assertEquals(1, preloadConfig.threadCount)
-        assertEquals(1L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 1.0 MB
+        assertEquals(3L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 3.0 MB
         assertEquals(2, preloadConfig.windowSize)
     }
 
@@ -63,8 +66,8 @@ class DeviceMemoryPolicyTest {
             memoryClassMb = 256,
         )
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, DeviceMemoryPolicy.resolveTier(snapshot))
-        assertEquals(64L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(snapshot))
-        assertEquals(8 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(snapshot))
+        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(snapshot))
+        assertEquals(10 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(snapshot))
     }
 
     @Test
@@ -87,7 +90,7 @@ class DeviceMemoryPolicyTest {
             memoryClassMb = 128,
         )
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, DeviceMemoryPolicy.resolveTier(snapshot))
-        assertEquals(Pair(4_000, 12_000), DeviceMemoryPolicy.resolveBufferDurationsMs(snapshot))
+        assertEquals(Pair(8_000, 22_000), DeviceMemoryPolicy.resolveBufferDurationsMs(snapshot))
     }
 
     // ------------------------------------------------------------------------
@@ -106,18 +109,21 @@ class DeviceMemoryPolicyTest {
         assertEquals(DeviceMemoryPolicy.MemoryTier.MID, tier)
 
         val diskBytes = DeviceMemoryPolicy.resolveMediaCacheDiskBytes(snapshot)
-        assertEquals(128L * 1024L * 1024L, diskBytes) // 128 MB
+        assertEquals(384L * 1024L * 1024L, diskBytes) // 384 MB
 
         val targetBufferBytes = DeviceMemoryPolicy.resolveTargetBufferBytes(snapshot)
-        assertEquals(24 * 1024 * 1024, targetBufferBytes) // 24 MB
+        assertEquals(20 * 1024 * 1024, targetBufferBytes) // 20 MB
 
         val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(snapshot)
-        assertEquals(6_000, minBufferMs)
-        assertEquals(20_000, maxBufferMs)
+        assertEquals(12_000, minBufferMs)
+        assertEquals(32_000, maxBufferMs)
+
+        assertEquals(1 to 2, DeviceMemoryPolicy.resolvePlaylistWindowBounds(tier))
+        assertEquals(2, DeviceMemoryPolicy.resolveCoverPrewarmCount(tier))
 
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(snapshot)
         assertEquals(2, preloadConfig.threadCount)
-        assertEquals(2L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 2.0 MB
+        assertEquals(4L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 4.0 MB
         assertEquals(3, preloadConfig.windowSize)
     }
 
@@ -129,8 +135,8 @@ class DeviceMemoryPolicyTest {
             memoryClassMb = 256,
         )
         assertEquals(DeviceMemoryPolicy.MemoryTier.MID, DeviceMemoryPolicy.resolveTier(snapshot))
-        assertEquals(128L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(snapshot))
-        assertEquals(24 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(snapshot))
+        assertEquals(384L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(snapshot))
+        assertEquals(20 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(snapshot))
     }
 
     @Test
@@ -171,18 +177,21 @@ class DeviceMemoryPolicyTest {
         assertEquals(DeviceMemoryPolicy.MemoryTier.HIGH, tier)
 
         val diskBytes = DeviceMemoryPolicy.resolveMediaCacheDiskBytes(snapshot)
-        assertEquals(256L * 1024L * 1024L, diskBytes) // 256 MB
+        assertEquals(512L * 1024L * 1024L, diskBytes) // 512 MB
 
         val targetBufferBytes = DeviceMemoryPolicy.resolveTargetBufferBytes(snapshot)
         assertEquals(32 * 1024 * 1024, targetBufferBytes) // 32 MB
 
         val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(snapshot)
-        assertEquals(8_000, minBufferMs)
-        assertEquals(24_000, maxBufferMs)
+        assertEquals(15_000, minBufferMs)
+        assertEquals(40_000, maxBufferMs)
+
+        assertEquals(1 to 2, DeviceMemoryPolicy.resolvePlaylistWindowBounds(tier))
+        assertEquals(3, DeviceMemoryPolicy.resolveCoverPrewarmCount(tier))
 
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(snapshot)
         assertEquals(2, preloadConfig.threadCount)
-        assertEquals(3L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 3.0 MB
+        assertEquals(6L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 6.0 MB
         assertEquals(5, preloadConfig.windowSize)
     }
 
@@ -204,9 +213,9 @@ class DeviceMemoryPolicyTest {
         // Test context-based resolution with a dummy stub
         val stubContext = createDummyContext()
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, DeviceMemoryPolicy.resolveTier(stubContext))
-        assertEquals(64L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(stubContext))
-        assertEquals(8 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(stubContext))
-        assertEquals(Pair(4_000, 12_000), DeviceMemoryPolicy.resolveBufferDurationsMs(stubContext))
+        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(stubContext))
+        assertEquals(10 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(stubContext))
+        assertEquals(Pair(8_000, 22_000), DeviceMemoryPolicy.resolveBufferDurationsMs(stubContext))
         assertEquals(DeviceMemoryPolicy.PreloadConfig.LOW, DeviceMemoryPolicy.resolvePreloadConfig(stubContext))
 
         // Reconfigure reader for high-RAM tier
@@ -219,9 +228,9 @@ class DeviceMemoryPolicyTest {
         }
 
         assertEquals(DeviceMemoryPolicy.MemoryTier.HIGH, DeviceMemoryPolicy.resolveTier(stubContext))
-        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(stubContext))
+        assertEquals(512L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(stubContext))
         assertEquals(32 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(stubContext))
-        assertEquals(Pair(8_000, 24_000), DeviceMemoryPolicy.resolveBufferDurationsMs(stubContext))
+        assertEquals(Pair(15_000, 40_000), DeviceMemoryPolicy.resolveBufferDurationsMs(stubContext))
         assertEquals(DeviceMemoryPolicy.PreloadConfig.HIGH, DeviceMemoryPolicy.resolvePreloadConfig(stubContext))
     }
 

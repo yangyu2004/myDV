@@ -51,11 +51,11 @@ class DeviceMemoryAdversarialTest {
             memoryClassMb = 64,
         )
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, DeviceMemoryPolicy.resolveTier(ram512Mb))
-        assertEquals(64L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(ram512Mb))
-        assertEquals(8 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(ram512Mb))
-        assertEquals(Pair(4_000, 12_000), DeviceMemoryPolicy.resolveBufferDurationsMs(ram512Mb))
+        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(ram512Mb))
+        assertEquals(10 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(ram512Mb))
+        assertEquals(Pair(8_000, 22_000), DeviceMemoryPolicy.resolveBufferDurationsMs(ram512Mb))
         assertEquals(1, DeviceMemoryPolicy.resolvePreloadConfig(ram512Mb).threadCount)
-        assertEquals(1L * 1024L * 1024L, DeviceMemoryPolicy.resolvePreloadConfig(ram512Mb).maxPreloadBytes)
+        assertEquals(3L * 1024L * 1024L, DeviceMemoryPolicy.resolvePreloadConfig(ram512Mb).maxPreloadBytes)
 
         // 1 GB RAM device
         val ram1Gb = DeviceMemoryPolicy.DeviceMemorySnapshot(
@@ -226,9 +226,9 @@ class DeviceMemoryAdversarialTest {
 
         val tier = DeviceMemoryPolicy.resolveTier(nullServiceContext)
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, tier)
-        assertEquals(64L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(nullServiceContext))
-        assertEquals(8 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(nullServiceContext))
-        assertEquals(Pair(4_000, 12_000), DeviceMemoryPolicy.resolveBufferDurationsMs(nullServiceContext))
+        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(nullServiceContext))
+        assertEquals(10 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(nullServiceContext))
+        assertEquals(Pair(8_000, 22_000), DeviceMemoryPolicy.resolveBufferDurationsMs(nullServiceContext))
         assertEquals(DeviceMemoryPolicy.PreloadConfig.LOW, DeviceMemoryPolicy.resolvePreloadConfig(nullServiceContext))
     }
 
@@ -290,7 +290,7 @@ class DeviceMemoryAdversarialTest {
         val dummyContext = object : ContextWrapper(null) {}
         assertEquals(0.10, MyDvApplication.ImageCacheBudget.resolve(dummyContext).memoryPercent, 0.001)
         assertEquals(64L * 1024L * 1024L, MyDvApplication.ImageCacheBudget.resolve(dummyContext).diskBytes)
-        assertEquals(8 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
+        assertEquals(10 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
 
         // Test MID tier delegation
         DeviceMemoryPolicy.memorySnapshotReader = DeviceMemoryPolicy.MemorySnapshotReader {
@@ -302,7 +302,7 @@ class DeviceMemoryAdversarialTest {
         }
         assertEquals(0.15, MyDvApplication.ImageCacheBudget.resolve(dummyContext).memoryPercent, 0.001)
         assertEquals(96L * 1024L * 1024L, MyDvApplication.ImageCacheBudget.resolve(dummyContext).diskBytes)
-        assertEquals(24 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
+        assertEquals(20 * 1024 * 1024, PlaybackBufferPolicy.targetBufferBytes(dummyContext))
 
         // Test HIGH tier delegation
         DeviceMemoryPolicy.memorySnapshotReader = DeviceMemoryPolicy.MemorySnapshotReader {
@@ -335,14 +335,14 @@ class DeviceMemoryAdversarialTest {
         val tier = DeviceMemoryPolicy.resolveTier(lowSnapshot)
         assertEquals(DeviceMemoryPolicy.MemoryTier.LOW, tier)
 
-        // Player target buffer: 8MB
+        // Player target buffer: 10MB
         val playerBufferBytes = DeviceMemoryPolicy.resolveTargetBufferBytes(tier).toLong()
-        assertEquals(8L * 1024L * 1024L, playerBufferBytes)
+        assertEquals(10L * 1024L * 1024L, playerBufferBytes)
 
-        // Preload budget: 1 thread * 1MB = 1MB active concurrently
+        // Preload budget: 1 thread * 3MB = 3MB active cap (streams via 8KB/128KB disk buffers)
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(tier)
         val maxActivePreloadBytes = preloadConfig.threadCount * preloadConfig.maxPreloadBytes
-        assertEquals(1L * 1024L * 1024L, maxActivePreloadBytes)
+        assertEquals(3L * 1024L * 1024L, maxActivePreloadBytes)
 
         // Coil image budget: 10% of heap = 12.8MB
         val imagePercent = 0.10
@@ -352,18 +352,18 @@ class DeviceMemoryAdversarialTest {
         val totalPeakManagedHeapBytes = playerBufferBytes + maxActivePreloadBytes + imageCacheMaxHeapBytes
         val totalPeakManagedHeapMb = totalPeakManagedHeapBytes / (1024.0 * 1024.0)
 
-        // Empirical check: Peak managed heap must be strictly under 25 MB on a 128 MB device
+        // Empirical check: Peak managed heap must stay <= 32 MB on a 128 MB device
         assertTrue(
-            "Peak managed heap ($totalPeakManagedHeapMb MB) must not exceed 25 MB",
-            totalPeakManagedHeapMb <= 25.0
+            "Peak managed heap ($totalPeakManagedHeapMb MB) must not exceed 32 MB",
+            totalPeakManagedHeapMb <= 32.0
         )
 
-        // Empirical check: Remaining heap headroom must be >= 100 MB (> 78% available for app, Compose, GC)
+        // Empirical check: Remaining heap headroom must be >= 96 MB (75% available for app, Compose, GC)
         val remainingHeadroomBytes = targetHeapBytes - totalPeakManagedHeapBytes
         val remainingHeadroomMb = remainingHeadroomBytes / (1024.0 * 1024.0)
         assertTrue(
-            "Remaining heap headroom ($remainingHeadroomMb MB) must be at least 100 MB",
-            remainingHeadroomMb >= 100.0
+            "Remaining heap headroom ($remainingHeadroomMb MB) must be at least 96 MB",
+            remainingHeadroomMb >= 96.0
         )
     }
 

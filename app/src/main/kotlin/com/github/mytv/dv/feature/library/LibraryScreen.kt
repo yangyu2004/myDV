@@ -80,42 +80,52 @@ fun LibraryScreen(
     overrideReturnKey: String? = null,
     onOverrideReturnConsumed: () -> Unit = {},
     focusSelectedTab: Boolean = false,
+    onOpenLogin: (() -> Unit)? = null,
+    onStartPairing: (() -> Unit)? = null,
+    onOpenWebQr: (() -> Unit)? = null,
+    onRetrySavedSession: (() -> Unit)? = null,
 ) {
     val isOwner = state.currentUser?.userId == state.viewedUser?.userId
+    val isGuestOwnLibrary = state.isGuest && isOwner
     val following = state.selectedTab == LibraryTab.FOLLOWING
     val loading = if (following) state.following.isLoading else state.videos.isLoading
     val error = if (following) state.following.error else state.videos.error
     val isEmpty = if (following) state.following.items.isEmpty() else state.videos.items.isEmpty()
     val hasMore = if (following) state.following.hasMore else state.videos.hasMore
     val selectedTabFocus = remember { FocusRequester() }
+    val guestLoginFocus = remember { FocusRequester() }
     val returnFocus = rememberGridReturnFocus(overrideReturnKey, onOverrideReturnConsumed)
     val gridState = rememberLazyGridState()
     val itemKeys = remember(following, state.following.items, state.videos.items) {
         if (following) state.following.items.map { it.userId } else state.videos.items.map { it.videoId }
     }
 
-    LaunchedEffect(focusSelectedTab, state.pageEntryId) {
-        if (focusSelectedTab && !returnFocus.hasTarget) {
+    LaunchedEffect(focusSelectedTab, isGuestOwnLibrary, state.pageEntryId) {
+        if (isGuestOwnLibrary) {
+            withFrameNanos { runCatching { guestLoginFocus.requestFocus() } }
+        } else if (focusSelectedTab && !returnFocus.hasTarget) {
             withFrameNanos { runCatching { selectedTabFocus.requestFocus() } }
         }
     }
-    SyncGridReturnFocus(returnFocus, gridState, itemKeys)
-    ObserveGridAutoPagination(
-        gridState = gridState,
-        pageEntryId = state.pageEntryId,
-        sourceKey = "${state.viewedUser?.userId.orEmpty()}:${state.selectedTab.name}",
-        itemCount = if (following) state.following.items.size else state.videos.items.size,
-        nextCursor = if (following) state.following.nextCursor else state.videos.nextCursor,
-        hasMore = hasMore,
-        isLoading = loading,
-        hasError = error != null,
-        firstItemKey = if (following) {
-            state.following.items.firstOrNull()?.userId
-        } else {
-            state.videos.items.firstOrNull()?.videoId
-        },
-        onLoadMore = onNext,
-    )
+    if (!isGuestOwnLibrary) {
+        SyncGridReturnFocus(returnFocus, gridState, itemKeys)
+        ObserveGridAutoPagination(
+            gridState = gridState,
+            pageEntryId = state.pageEntryId,
+            sourceKey = "${state.viewedUser?.userId.orEmpty()}:${state.selectedTab.name}",
+            itemCount = if (following) state.following.items.size else state.videos.items.size,
+            nextCursor = if (following) state.following.nextCursor else state.videos.nextCursor,
+            hasMore = hasMore,
+            isLoading = loading,
+            hasError = error != null,
+            firstItemKey = if (following) {
+                state.following.items.firstOrNull()?.userId
+            } else {
+                state.videos.items.firstOrNull()?.videoId
+            },
+            onLoadMore = onNext,
+        )
+    }
 
     BackHandler(state.hasPreviousPage || !isOwner, onBack = onNavigateBack)
 
@@ -175,7 +185,11 @@ fun LibraryScreen(
                                     modifier = Modifier.clearAndSetSemantics {},
                                 ) {
                                     Text(
-                                        text = if (isOwner) "个人空间" else "创作者",
+                                        text = when {
+                                            isGuestOwnLibrary -> "游客模式"
+                                            isOwner -> "个人空间"
+                                            else -> "创作者"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -193,7 +207,7 @@ fun LibraryScreen(
                                 )
                             }
 
-                            if (profile != null) {
+                            if (profile != null && !isGuestOwnLibrary) {
                                 ProfileMetricsRow(profile = profile)
                             }
 
@@ -224,27 +238,39 @@ fun LibraryScreen(
                                 onClick = onNavigateBack,
                             )
                         }
-                        if (!isOwner) {
+                        if (!isOwner && !state.isGuest) {
                             TvActionButton(
                                 text = "我的主页",
                                 onClick = onReturn,
                             )
                         }
-                        TvActionButton(
-                            text = "刷新",
-                            leadingGlyph = "↻",
-                            onClick = { if (!loading && !state.isLoadingProfile) onRefresh() },
-                        )
+                        if (!isGuestOwnLibrary) {
+                            TvActionButton(
+                                text = "刷新",
+                                leadingGlyph = "↻",
+                                onClick = { if (!loading && !state.isLoadingProfile) onRefresh() },
+                            )
+                        }
                         TvActionButton(
                             text = "设置",
                             leadingGlyph = "⚙",
                             onClick = onSettings,
                         )
-                        TvActionButton(
-                            text = "退出登录",
-                            isDanger = true,
-                            onClick = onSignOut,
-                        )
+                        if (state.isGuest) {
+                            if (!isGuestOwnLibrary && onOpenLogin != null) {
+                                TvActionButton(
+                                    text = "登录账号",
+                                    isPrimary = true,
+                                    onClick = onOpenLogin,
+                                )
+                            }
+                        } else {
+                            TvActionButton(
+                                text = "退出登录",
+                                isDanger = true,
+                                onClick = onSignOut,
+                            )
+                        }
                     }
                 }
 
@@ -267,6 +293,66 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+
+        if (isGuestOwnLibrary) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = if (isDark) TvCinemaTokens.DarkCard else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        text = "登录后查看个人主页",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "当前处于游客浏览模式，可随时刷推荐、搜索和浏览作者公开作品；登录后即可同步我的作品、喜欢、收藏、观看历史与关注列表",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (onOpenLogin != null) {
+                            TvActionButton(
+                                text = "登录",
+                                isPrimary = true,
+                                onClick = onOpenLogin,
+                                modifier = Modifier.focusRequester(guestLoginFocus),
+                            )
+                        }
+                        if (onStartPairing != null) {
+                            TvActionButton(
+                                text = "手机扫码登录",
+                                onClick = onStartPairing,
+                                modifier = if (onOpenLogin == null) Modifier.focusRequester(guestLoginFocus) else Modifier,
+                            )
+                        }
+                        if (onOpenWebQr != null) {
+                            TvActionButton(
+                                text = "网页直扫登录",
+                                onClick = onOpenWebQr,
+                            )
+                        }
+                        if (state.canRetrySavedSession && onRetrySavedSession != null) {
+                            TvActionButton(
+                                text = "重试已保存的登录",
+                                onClick = onRetrySavedSession,
+                            )
+                        }
+                    }
+                }
+            }
+            return@Column
         }
 
         state.profileError?.let { TvErrorBanner(it) }
@@ -297,7 +383,7 @@ fun LibraryScreen(
             )
         }
         if (error != null) {
-            TvErrorBanner(error.message())
+            TvErrorBanner(error.message(state.isGuest))
         }
 
         // Retain each tab's grid position while opening and closing the player.
@@ -429,9 +515,9 @@ private fun MetricDivider() {
     )
 }
 
-internal fun PageLoadError.message(): String = when (this) {
+internal fun PageLoadError.message(isGuest: Boolean = false): String = when (this) {
     PageLoadError.NETWORK -> "网络连接失败，可重试"
-    PageLoadError.LOGIN_REQUIRED -> "登录已失效，请重新登录"
+    PageLoadError.LOGIN_REQUIRED -> if (isGuest) "该内容需登录后查看，可在导航菜单中选择登录" else "登录已失效，请重新登录"
     PageLoadError.INVALID_RESPONSE -> "服务返回了无法识别的数据，可重试"
     PageLoadError.SERVICE -> "服务暂时无法提供数据，可重试"
     PageLoadError.VERIFICATION_REQUIRED -> "当前搜索触发平台安全验证，请在浏览器完成验证后更新登录状态或稍后重试"

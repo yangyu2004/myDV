@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.feature.browser.BrowserSection
 import com.github.mytv.dv.feature.common.TvBrandBadge
 import com.github.mytv.dv.feature.common.TvCinemaTokens
@@ -59,6 +60,12 @@ internal fun NavigationDrawerDialog(
     onSettings: () -> Unit,
     onDismiss: () -> Unit,
     onAbout: () -> Unit = {},
+    browseMode: BrowseMode? = null,
+    onToggleBrowseMode: (() -> Unit)? = null,
+    isGuest: Boolean = false,
+    canRetrySavedSession: Boolean = false,
+    onLogin: (() -> Unit)? = null,
+    onRetrySavedSession: (() -> Unit)? = null,
 ) {
     val selectedRequester = remember { FocusRequester() }
     var menuDownSeen by remember { mutableStateOf(false) }
@@ -152,6 +159,33 @@ internal fun NavigationDrawerDialog(
                         modifier = Modifier.padding(vertical = 8.dp),
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                     )
+                    if (isGuest && onLogin != null) {
+                        DrawerDestinationItem(
+                            label = "登录抖音账号",
+                            glyph = "☺",
+                            isSelected = false,
+                            onClick = onLogin,
+                        )
+                    }
+                    if (isGuest && canRetrySavedSession && onRetrySavedSession != null) {
+                        DrawerDestinationItem(
+                            label = "重试已保存的登录",
+                            glyph = "↻",
+                            isSelected = false,
+                            onClick = onRetrySavedSession,
+                        )
+                    }
+                    if (browseMode != null && onToggleBrowseMode != null) {
+                        DrawerDestinationItem(
+                            label = when (browseMode) {
+                                BrowseMode.DIRECT_FEED -> "切换为多列片库"
+                                BrowseMode.GRID_LIST -> "切换为直刷模式"
+                            },
+                            glyph = "⇄",
+                            isSelected = false,
+                            onClick = onToggleBrowseMode,
+                        )
+                    }
                     DrawerDestinationItem(
                         label = "设置",
                         glyph = "⚙",

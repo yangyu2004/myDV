@@ -26,6 +26,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.github.mytv.dv.auth.*
 import com.github.mytv.dv.data.VideoRepository
 import com.github.mytv.dv.domain.model.UserProfile
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.feature.browser.*
 import com.github.mytv.dv.feature.library.LibraryTab
 import com.github.mytv.dv.feature.player.VideoDetailDialog
@@ -101,7 +102,19 @@ class BrowserNavigationAndroidTest {
                 MaterialTheme {
                     if (visible) {
                         val state by model.state.collectAsState()
-                        BrowserContent(model, state, PlaybackSettings(preloadCount = 1, danmaku = com.github.mytv.dv.domain.danmaku.DanmakuSettings(isEnabled = false)), cache, {}, {}, onExit = { exits++ })
+                        BrowserContent(
+                            model,
+                            state,
+                            PlaybackSettings(
+                                preloadCount = 1,
+                                danmaku = com.github.mytv.dv.domain.danmaku.DanmakuSettings(isEnabled = false),
+                                browseMode = BrowseMode.GRID_LIST,
+                            ),
+                            cache,
+                            {},
+                            {},
+                            onExit = { exits++ },
+                        )
                         if (state.isDetailVisible) VideoDetailDialog(state.videoDetail, state.isLoadingDetail, state.detailError,
                             model::showVideoDetail, model::openUser, model::closeVideoDetail)
                     }
@@ -436,8 +449,18 @@ class BrowserNavigationAndroidTest {
                 val state by restoredModel.state.collectAsState()
                 MaterialTheme {
                     if (visible && state.currentUser != null) {
-                        BrowserContent(restoredModel, state, PlaybackSettings(preloadCount = 1,
-                            danmaku = com.github.mytv.dv.domain.danmaku.DanmakuSettings(isEnabled = false)), cache, {}, {})
+                        BrowserContent(
+                            restoredModel,
+                            state,
+                            PlaybackSettings(
+                                preloadCount = 1,
+                                danmaku = com.github.mytv.dv.domain.danmaku.DanmakuSettings(isEnabled = false),
+                                browseMode = BrowseMode.GRID_LIST,
+                            ),
+                            cache,
+                            {},
+                            {},
+                        )
                         if (state.isDetailVisible) VideoDetailDialog(state.videoDetail, state.isLoadingDetail, state.detailError,
                             restoredModel::showVideoDetail, restoredModel::openUser, restoredModel::closeVideoDetail)
                     }

@@ -20,6 +20,7 @@ import androidx.media3.ui.PlayerView
 import com.github.mytv.dv.feature.settings.PlaybackSettingsStore
 import com.github.mytv.dv.feature.settings.PlaybackSettings
 import com.github.mytv.dv.domain.danmaku.DanmakuSettings
+import com.github.mytv.dv.domain.settings.BrowseMode
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.Dispatcher
@@ -68,6 +69,7 @@ class MainActivityEntryTest {
         for (name in listOf("playback", "appearance", "search-history")) {
             application.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
+        PlaybackSettingsStore(application).save(PlaybackSettings(browseMode = BrowseMode.GRID_LIST))
         application.respond = { chain ->
             val request = chain.request()
             val path = request.url.encodedPath
@@ -112,45 +114,58 @@ class MainActivityEntryTest {
 
     @Test fun manualLoginNavigatesAndLogoutRemovesEncryptedSession() = runBlocking<Unit> {
         launch()
-        awaitText("登录")
+        awaitText("入口推荐视频")
+        compose.onNodeWithText("登录抖音账号").assertDoesNotExist()
+        assertNull(storage.readCookie())
+        assertEquals(0, paths.count { it == "/aweme/v1/web/user/profile/self/" })
+
+        compose.onNodeWithText("导航菜单").performClick()
+        compose.onNodeWithText("我的").performClick()
+        awaitText("登录后查看个人主页")
         compose.onNodeWithText("登录").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("sessionid=synthetic-entry")
         compose.onNode(hasSetTextAction()).performImeAction()
+        awaitStoredCookieValue("msToken", "synthetic-header")
         awaitText("入口推荐视频")
         compose.onNodeWithText("登录抖音账号").assertDoesNotExist()
         assertEquals("synthetic-header", storage.readCookie()!!.getValue("msToken"))
         val persisted = application.getSharedPreferences("session", Context.MODE_PRIVATE).getString("cookie", "")!!
         assertFalse(persisted.contains("synthetic-entry"))
-        assertEquals(1, paths.count { it == "/ttwid/union/register/" })
+        assertEquals(1, paths.count { it == "/aweme/v1/web/user/profile/self/" })
+
         scenario!!.close()
         launch()
         awaitText("入口推荐视频")
         assertEquals(2, paths.count { it == "/aweme/v1/web/user/profile/self/" })
-        assertEquals(1, paths.count { it == "/ttwid/union/register/" })
         compose.onNodeWithText("导航菜单").performClick()
         compose.onNodeWithText("我的").performClick()
         awaitText("入口测试账号")
         compose.onNodeWithText("喜欢").assertIsDisplayed()
         compose.onNodeWithText("退出登录").performClick()
-        awaitText("登录")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("登录") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        awaitText("入口推荐视频")
         assertNull(storage.readCookie())
+
         scenario!!.recreate()
-        awaitText("登录")
-        compose.onNodeWithText("入口推荐视频").assertDoesNotExist()
+        awaitText("入口推荐视频")
+        compose.onNodeWithText("导航菜单").performClick()
+        compose.onNodeWithText("我的").performClick()
+        awaitText("登录后查看个人主页")
+        compose.onNodeWithText("喜欢").assertDoesNotExist()
     }
 
     @Test fun failedSavedLoginRetainsStorageAndExplicitRetryUsesProductionBootstrap() = runBlocking<Unit> {
         storage.writeCookie(SessionCookie.parse("sessionid=synthetic-saved"))
         rejectProfile.set(true)
         launch()
-        awaitText("重试已保存的登录")
+        awaitText("入口推荐视频")
         assertEquals("synthetic-saved", storage.readCookie()!!.getValue("sessionid"))
         assertNull(storage.readCookie()!!.getValue("msToken"))
         rejectProfile.set(false)
+        compose.onNodeWithText("导航菜单").performClick()
+        awaitText("重试已保存的登录")
         compose.onNodeWithText("重试已保存的登录").performClick()
         awaitText("入口推荐视频")
-        assertEquals("synthetic-header", storage.readCookie()!!.getValue("msToken"))
+        awaitStoredCookieValue("msToken", "synthetic-header")
         assertEquals(2, paths.count { it == "/aweme/v1/web/user/profile/self/" })
         scenario!!.recreate()
         awaitText("入口推荐视频")
@@ -160,23 +175,26 @@ class MainActivityEntryTest {
 
     @Test fun canceledLoginAndActivityRecreationDoNotRetainUnsubmittedCredentials() {
         launch()
-        awaitText("登录")
-        compose.onNodeWithText("登录").performClick()
+        awaitText("入口推荐视频")
+        compose.onNodeWithText("导航菜单").performClick()
+        compose.onNodeWithText("登录抖音账号").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("sessionid=synthetic-unsubmitted")
         // A visible system IME consumes the first Back; the next Back dismisses the dialog.
         pressBack()
         if (compose.onAllNodesWithText("登录抖音账号").fetchSemanticsNodes().isNotEmpty()) pressBack()
         compose.onNodeWithText("登录抖音账号").assertDoesNotExist()
-        compose.onNodeWithText("登录").performClick()
+        compose.onNodeWithText("导航菜单").performClick()
+        compose.onNodeWithText("登录抖音账号").performClick()
         compose.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.EditableText, androidx.compose.ui.text.AnnotatedString("")))
         compose.onNode(hasSetTextAction()).performTextInput("sessionid=synthetic-unsubmitted")
         scenario!!.recreate()
-        awaitText("登录")
-        compose.onNodeWithText("登录").performClick()
+        awaitText("入口推荐视频")
+        compose.onNodeWithText("导航菜单").performClick()
+        compose.onNodeWithText("登录抖音账号").performClick()
         compose.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.EditableText, androidx.compose.ui.text.AnnotatedString("")))
-        assertTrue(paths.isEmpty())
+        assertEquals(0, paths.count { it == "/aweme/v1/web/user/profile/self/" })
     }
 
     @Test fun exhaustedRecommendationsRefreshRetryReplacesVisibleCards() = verifyRefreshRetry(isFollowing = false)
@@ -240,7 +258,12 @@ class MainActivityEntryTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         try {
-            PlaybackSettingsStore(application).save(PlaybackSettings(danmaku = DanmakuSettings(isEnabled = false)))
+            PlaybackSettingsStore(application).save(
+                PlaybackSettings(
+                    danmaku = DanmakuSettings(isEnabled = false),
+                    browseMode = BrowseMode.GRID_LIST,
+                ),
+            )
             val ordinaryResponse = application.respond!!
             val historyWrites = AtomicInteger()
             val mediaUrl = server.url("/formal-entry.mp4")
@@ -261,10 +284,12 @@ class MainActivityEntryTest {
                     .body("{\"status_code\":0,$fields}".toResponseBody("application/json".toMediaType())).build()
             }
             launch()
-            awaitText("登录")
-            compose.onNodeWithText("登录").performClick()
+            awaitText("正式入口播放视频")
+            compose.onNodeWithText("导航菜单").performClick()
+            compose.onNodeWithText("登录抖音账号").performClick()
             compose.onNode(hasSetTextAction()).performTextInput("sessionid=synthetic-playback")
             compose.onNode(hasSetTextAction()).performImeAction()
+            awaitStoredCookieValue("sessionid", "synthetic-playback")
             awaitText("正式入口播放视频")
             compose.onNodeWithText("正式入口播放视频").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -314,7 +339,7 @@ class MainActivityEntryTest {
 
     @Test fun scannedPairingSubmitsThroughRealServerAndCompletesFormalLogin() = runBlocking<Unit> {
         launch()
-        awaitText("登录")
+        awaitText("入口推荐视频")
         val address = openPairingAndDecodeQr()
         val page = pairingRequest(address)
         assertTrue(page.startsWith("HTTP/1.1 200"))
@@ -322,16 +347,16 @@ class MainActivityEntryTest {
         assertFalse("Initial HTTP page must not contain the QR credential", page.contains(address.fragment))
         val response = pairingRequest(address, "synthetic-paired")
         assertPairingAccepted(response)
+        awaitStoredCookieValue("sessionid", "synthetic-paired")
         awaitText("入口推荐视频")
         compose.onNodeWithContentDescription("登录配对二维码").assertDoesNotExist()
-        assertEquals("synthetic-paired", storage.readCookie()!!.getValue("sessionid"))
         assertEquals(1, paths.count { it == "/aweme/v1/web/user/profile/self/" })
         awaitPairingPortClosed(address)
     }
 
     @Test fun pairingClosesOnDismissAndBackgroundAndDoesNotReopenOnResume() {
         launch()
-        awaitText("登录")
+        awaitText("入口推荐视频")
         val dismissed = openPairingAndDecodeQr()
         assertTrue(pairingRequest(dismissed).startsWith("HTTP/1.1 200"))
         compose.onNodeWithText("关闭").performClick()
@@ -341,30 +366,35 @@ class MainActivityEntryTest {
         scenario!!.moveToState(Lifecycle.State.CREATED)
         awaitPairingPortClosed(backgrounded)
         scenario!!.moveToState(Lifecycle.State.RESUMED)
-        awaitText("登录")
+        awaitText("手机扫码登录")
         compose.onNodeWithContentDescription("登录配对二维码").assertDoesNotExist()
-        assertTrue("Canceled pairing must not start account requests", paths.isEmpty())
+        assertEquals("Canceled pairing must not start account profile requests", 0, paths.count { it == "/aweme/v1/web/user/profile/self/" })
     }
 
     @Test fun acceptedPairingWithFailedVerificationCanStartANewSession() = runBlocking<Unit> {
         rejectProfile.set(true)
         launch()
-        awaitText("登录")
+        awaitText("入口推荐视频")
         val first = openPairingAndDecodeQr()
         assertPairingAccepted(pairingRequest(first, "synthetic-pair-retry"))
-        awaitText("重试已保存的登录")
+        compose.waitUntil(10_000) { paths.count { it == "/aweme/v1/web/user/profile/self/" } == 1 }
         assertNull(storage.readCookie())
         awaitPairingPortClosed(first)
         rejectProfile.set(false)
         val second = openPairingAndDecodeQr()
         assertTrue("Failed verification must not reuse a consumed pairing token", first.fragment != second.fragment)
         assertPairingAccepted(pairingRequest(second, "synthetic-pair-retry"))
+        awaitStoredCookieValue("sessionid", "synthetic-pair-retry")
         awaitText("入口推荐视频")
-        assertEquals("synthetic-pair-retry", storage.readCookie()!!.getValue("sessionid"))
         awaitPairingPortClosed(second)
     }
 
     private fun openPairingAndDecodeQr(): URI {
+        if (compose.onAllNodesWithText("手机扫码登录").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithText("导航菜单").performClick()
+            compose.onNodeWithText("我的").performClick()
+            awaitText("手机扫码登录")
+        }
         compose.onNodeWithText("手机扫码登录").performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithContentDescription("登录配对二维码").fetchSemanticsNodes().isNotEmpty()
@@ -425,6 +455,12 @@ class MainActivityEntryTest {
                 Socket().use { it.connect(InetSocketAddress(address.host, address.port), 250) }
                 false
             } catch (_: ConnectException) { true }
+        }
+    }
+
+    private fun awaitStoredCookieValue(key: String, expected: String) {
+        compose.waitUntil(10_000) {
+            runBlocking { storage.readCookie()?.getValue(key) } == expected
         }
     }
 

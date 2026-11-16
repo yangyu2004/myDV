@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.playback.DecoderCapabilityChecker
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
                         onSignOutCleanup = { application.mediaCache.clear() },
                         interactionStore = application.interactionState,
                         enableWriteInteractions = false,
+                        recommendationHistory = application.recommendationHistory,
+                        allowGuestMode = true,
                     ) as T
                 }
             })
@@ -138,6 +141,7 @@ class MainActivity : ComponentActivity() {
             }
             var settings by remember { mutableStateOf(settingsStore.read()) }
             var appearance by remember { mutableStateOf(appearanceStore.read()) }
+            var shouldOpenNavigationDrawer by remember { mutableStateOf(false) }
             LaunchedEffect(settings.shouldHidePortraitVideos) { model.setHidePortraitVideos(settings.shouldHidePortraitVideos) }
             LaunchedEffect(settings.quality, settings.decoderStrategy) {
                 model.setPreferredQuality(settings.quality)
@@ -146,8 +150,8 @@ class MainActivity : ComponentActivity() {
                     DecoderCapabilityChecker.supportsHardwareHevc(),
                 )
             }
-            LaunchedEffect(state.currentUser) {
-                if (state.currentUser != null) {
+            LaunchedEffect(state.currentUser?.userId, state.isGuest) {
+                if (state.currentUser != null && !state.isGuest) {
                     isLoginVisible = false
                     isWebQrVisible = false
                     pairing.close()
@@ -160,29 +164,49 @@ class MainActivity : ComponentActivity() {
                     model.dismissInteractionError()
                 }
             }
+            LaunchedEffect(state.noticeMessage) {
+                val notice = state.noticeMessage?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+                Toast.makeText(this@MainActivity, notice, Toast.LENGTH_SHORT).show()
+                model.dismissNotice()
+            }
+            LaunchedEffect(state.authenticationError, isLoginVisible, state.currentUser) {
+                if (state.currentUser != null && !isLoginVisible) {
+                    val errorMessage = state.authenticationError?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+                    Toast.makeText(this@MainActivity, errorMessage, Toast.LENGTH_SHORT).show()
+                    model.dismissAuthenticationError()
+                }
+            }
+            val openLoginDialog = {
+                model.dismissAuthenticationError()
+                isLoginVisible = true
+            }
             ApplicationTheme(appearance) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         state.currentUser == null -> {
-                            val loginButtonFocus = remember { FocusRequester() }
-                            val shouldFocusWelcomeLogin =
-                                !state.isAuthenticating && !isLoginVisible && !isWebQrVisible && !pairingState.isVisible && !isAboutVisible
-                            LaunchedEffect(shouldFocusWelcomeLogin) {
-                                if (shouldFocusWelcomeLogin) {
-                                    withFrameNanos { runCatching { loginButtonFocus.requestFocus() } }
+                            if (state.isAuthenticating && state.authenticationError == null) {
+                                GuestLaunchLoadingContent()
+                            } else {
+                                val loginButtonFocus = remember { FocusRequester() }
+                                val shouldFocusWelcomeLogin =
+                                    !state.isAuthenticating && !isLoginVisible && !isWebQrVisible && !pairingState.isVisible && !isAboutVisible
+                                LaunchedEffect(shouldFocusWelcomeLogin) {
+                                    if (shouldFocusWelcomeLogin) {
+                                        withFrameNanos { runCatching { loginButtonFocus.requestFocus() } }
+                                    }
                                 }
+                                WelcomeHeroContent(
+                                    isAuthenticating = state.isAuthenticating,
+                                    authenticationError = state.authenticationError,
+                                    loginButtonFocus = loginButtonFocus,
+                                    onOpenLogin = openLoginDialog,
+                                    onStartPairing = { pairing.start { model.signIn(it.toRequestHeader()) } },
+                                    onOpenWebQr = { isWebQrVisible = true },
+                                    onRetrySaved = model::restoreSession,
+                                    onClearSaved = model::signOut,
+                                    onOpenAbout = { isAboutVisible = true },
+                                )
                             }
-                            WelcomeHeroContent(
-                                isAuthenticating = state.isAuthenticating,
-                                authenticationError = state.authenticationError,
-                                loginButtonFocus = loginButtonFocus,
-                                onOpenLogin = { isLoginVisible = true },
-                                onStartPairing = { pairing.start { model.signIn(it.toRequestHeader()) } },
-                                onOpenWebQr = { isWebQrVisible = true },
-                                onRetrySaved = model::restoreSession,
-                                onClearSaved = model::signOut,
-                                onOpenAbout = { isAboutVisible = true },
-                            )
                         }
                         else -> BrowserContent(
                             model,
@@ -194,6 +218,29 @@ class MainActivity : ComponentActivity() {
                             isExternalDialogVisible = isSettingsVisible || isSearchVisible || isLoginVisible || isWebQrVisible || pairingState.isVisible || isAboutVisible,
                             onExit = ::finish,
                             onAbout = { isAboutVisible = true },
+                            onToggleBrowseMode = {
+                                val nextMode = when (settings.browseMode) {
+                                    BrowseMode.DIRECT_FEED -> BrowseMode.GRID_LIST
+                                    BrowseMode.GRID_LIST -> BrowseMode.DIRECT_FEED
+                                }
+                                val updated = settings.copy(browseMode = nextMode)
+                                settingsStore.save(updated)
+                                settings = updated
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    when (nextMode) {
+                                        BrowseMode.DIRECT_FEED -> "已切换为直刷模式（打开即播）"
+                                        BrowseMode.GRID_LIST -> "已切换为多列片库模式"
+                                    },
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            shouldOpenNavigationDrawer = shouldOpenNavigationDrawer,
+                            onConsumeOpenNavigationDrawer = { shouldOpenNavigationDrawer = false },
+                            onOpenLogin = openLoginDialog,
+                            onStartPairing = { pairing.start { model.signIn(it.toRequestHeader()) } },
+                            onOpenWebQr = { isWebQrVisible = true },
+                            onRetrySavedSession = model::restoreSession,
                         )
                     }
                     if (isAboutVisible) AboutDialog(
@@ -228,6 +275,10 @@ class MainActivity : ComponentActivity() {
                             isLoginVisible = false
                             isWebQrVisible = true
                         },
+                        onSwitchToPairing = {
+                            isLoginVisible = false
+                            pairing.start { model.signIn(it.toRequestHeader()) }
+                        },
                     )
                     if (isWebQrVisible) WebQrLoginDialog(
                         onCookie = { cookie -> model.signIn(cookie.toRequestHeader()) },
@@ -247,6 +298,7 @@ class MainActivity : ComponentActivity() {
                             onAuthor = model::openUser,
                             onDismiss = model::closeVideoDetail,
                             currentUserId = state.currentUser?.userId,
+                            onOpenNavigation = { shouldOpenNavigationDrawer = true },
                             onSettings = { isSettingsVisible = true },
                         )
                     }
@@ -277,6 +329,32 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GuestLaunchLoadingContent() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(34.dp),
+                color = TvCinemaTokens.CoralRed,
+                strokeWidth = 3.dp,
+            )
+            Text(
+                text = "正在进入影院模式…",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

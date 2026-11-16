@@ -68,16 +68,17 @@ class MediaPreloaderAndroidTest {
         assertEquals(1, server.requestCount)
     }
 
-    @Test fun progressivePreloadIsBoundedToTwoMiBAndSkipsNonHttpUrls() {
-        val bytes = ByteArray(3 * 1024 * 1024) { 42 }
+    @Test fun progressivePreloadIsBoundedToConfiguredBudgetAndSkipsNonHttpUrls() {
+        val budget = preloader.config.maxPreloadBytes
+        val bytes = ByteArray((budget + 512L * 1024L).toInt()) { 42 }
         server.enqueue(MockResponse().setBody(Buffer().write(bytes)))
         val url = server.url("/long.mp4").toString()
         preloader.preload(listOf("file:///invalid", url))
         val request = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("/long.mp4", request.path)
-        assertEquals("bytes=0-2097151", request.getHeader("Range"))
+        assertEquals("bytes=0-${budget - 1}", request.getHeader("Range"))
         awaitCondition { preloader.activeTaskCount == 0 && cache.getCachedByteCount(url) > 0 }
-        assertEquals(2L * 1024 * 1024, cache.getCachedByteCount(url))
+        assertEquals(budget, cache.getCachedByteCount(url))
         assertEquals(1, server.requestCount)
     }
 
@@ -245,12 +246,13 @@ packed.bin
         } finally { source.close() }
     }
 
-    @Test fun hlsManifestAndAllSegmentsShareTheTwoMiBPreloadBudget() {
+    @Test fun hlsManifestAndAllSegmentsShareTheConfiguredPreloadBudget() {
+        val budget = preloader.config.maxPreloadBytes
         val playlist = vod("large.ts")
-        val requests = installHlsResources(mapOf("/large.m3u8" to playlist.toByteArray(), "/large.ts" to ByteArray(3 * 1024 * 1024) { 7 }))
+        val requests = installHlsResources(mapOf("/large.m3u8" to playlist.toByteArray(), "/large.ts" to ByteArray((budget + 512L * 1024L).toInt()) { 7 }))
         preloader.preload(listOf(server.url("/large.m3u8").toString()))
-        awaitCondition { cache.sizeBytes == 2L * 1024 * 1024 && preloader.activeTaskCount == 0 }
-        val expectedSegmentSize = 2L * 1024 * 1024 - playlist.toByteArray().size
+        awaitCondition { cache.sizeBytes == budget && preloader.activeTaskCount == 0 }
+        val expectedSegmentSize = budget - playlist.toByteArray().size
         assertEquals(expectedSegmentSize, cache.getCachedByteCount(server.url("/large.ts").toString()))
         assertEquals("bytes=0-${expectedSegmentSize - 1}", requests.last().getHeader("Range"))
         assertEquals(0, preloader.failureCount)
@@ -309,14 +311,15 @@ packed.bin
         assertExtensionlessHlsPreloads("application/octet-stream")
     }
 
-    @Test fun extensionlessProgressiveProbeAndPayloadShareTheTwoMiBBudget() {
-        val bytes = ByteArray(3 * 1024 * 1024) { 17 }
+    @Test fun extensionlessProgressiveProbeAndPayloadShareTheConfiguredBudget() {
+        val budget = preloader.config.maxPreloadBytes
+        val bytes = ByteArray((budget + 512L * 1024L).toInt()) { 17 }
         val requests = installHlsResources(mapOf("/opaque" to bytes))
         val url = server.url("/opaque").toString()
         preloader.preload(listOf(url))
         awaitCondition { requests.size >= 2 && preloader.activeTaskCount == 0 }
-        assertEquals(listOf("bytes=0-1023", "bytes=0-2096127"), requests.map { it.getHeader("Range") })
-        assertEquals(2L * 1024 * 1024 - 1024, cache.getCachedByteCount(url))
+        assertEquals(listOf("bytes=0-1023", "bytes=0-${budget - 1025}"), requests.map { it.getHeader("Range") })
+        assertEquals(budget - 1024, cache.getCachedByteCount(url))
         assertEquals(0, preloader.failureCount)
     }
 

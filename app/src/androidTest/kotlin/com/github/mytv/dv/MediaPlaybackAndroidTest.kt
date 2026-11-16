@@ -13,10 +13,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,6 +29,7 @@ import com.github.mytv.dv.domain.model.PlayAddress
 import com.github.mytv.dv.domain.model.VideoItem
 import com.github.mytv.dv.domain.model.VideoMedia
 import com.github.mytv.dv.feature.player.MediaPlaybackScreen
+import com.github.mytv.dv.feature.player.PlaybackPlaylistPlanner
 import com.github.mytv.dv.feature.player.VideoPlayerScreen
 import com.github.mytv.dv.feature.settings.PlaybackSettings
 import com.github.mytv.dv.playback.MediaCache
@@ -36,6 +42,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 
 @UnstableApi
@@ -330,7 +337,32 @@ class MediaPlaybackAndroidTest {
         compose.runOnIdle { assertFalse(player.playWhenReady) }
     }
 
-    @Test fun longDirectionsAndCancelledReleasesDoNotSeekOrSwitchVideos() {
+    @Test fun longHorizontalHoldScrubsContinuouslyAndCommitsOnRelease() {
+        compose.setContent {
+            if (visible) MediaPlaybackScreen("fixture", fixtureUrl, "长按连续拖拽", cache, onClose = { visible = false })
+        }
+        val player = player()
+        awaitPlayer { player.playbackState == Player.STATE_READY }
+        compose.runOnIdle { player.pause(); player.seekTo(4000) }
+        awaitPlayer { player.playbackState == Player.STATE_READY && player.currentPosition in 3950..4050 }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val downTime = android.os.SystemClock.uptimeMillis()
+        instrumentation.sendKeySync(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, 0))
+        instrumentation.sendKeySync(KeyEvent(downTime, downTime + 450, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, 1))
+        instrumentation.sendKeySync(KeyEvent(downTime, downTime + 950, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, 2))
+        compose.runOnIdle { assertTrue("Scrub must wait until release to commit", player.currentPosition in 3950..4050) }
+        instrumentation.sendKeySync(KeyEvent(downTime, downTime + 1150, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT, 0))
+        awaitPlayer { player.currentPosition >= 5500 }
+
+        val backStart = android.os.SystemClock.uptimeMillis()
+        instrumentation.sendKeySync(KeyEvent(backStart, backStart, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, 0))
+        instrumentation.sendKeySync(KeyEvent(backStart, backStart + 450, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, 1))
+        instrumentation.sendKeySync(KeyEvent(backStart, backStart + 1650, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, 2))
+        instrumentation.sendKeySync(KeyEvent(backStart, backStart + 2000, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT, 0))
+        awaitPlayer { player.currentPosition < 4500 }
+    }
+
+    @Test fun longVerticalDirectionsAndCancelledReleasesDoNotSeekOrSwitchVideos() {
         val adjacent = mutableListOf<Int>()
         compose.setContent {
             if (visible) MediaPlaybackScreen("fixture", fixtureUrl, "长按方向键", cache,
@@ -341,9 +373,13 @@ class MediaPlaybackAndroidTest {
         compose.runOnIdle { player.pause(); player.seekTo(4000) }
         awaitPlayer { player.playbackState == Player.STATE_READY && player.currentPosition in 3950..4050 }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val keys = listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN)
-        for (key in keys) {
+        val verticalKeys = listOf(
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_CHANNEL_DOWN,
+        )
+        for (key in verticalKeys) {
             val time = android.os.SystemClock.uptimeMillis()
             instrumentation.sendKeySync(KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0))
             instrumentation.sendKeySync(KeyEvent(time, time + 500, KeyEvent.ACTION_DOWN, key, 1))
@@ -352,15 +388,15 @@ class MediaPlaybackAndroidTest {
             waitPastSeekDebounce()
             compose.runOnIdle { assertTrue(adjacent.isEmpty()); assertTrue(player.currentPosition in 3950..4050) }
         }
-        waitPastSeekDebounce()
+        val allKeys = listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT) + verticalKeys
         compose.runOnIdle {
-            assertTrue("Long directions have no legacy playback callback", adjacent.isEmpty())
-            assertTrue(player.currentPosition in 3950..4050)
             val view = findPlayerView(compose.activity.window.decorView)!!
-            for (key in keys) {
+            for (key in allKeys) {
+                val time = android.os.SystemClock.uptimeMillis()
                 view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
-                view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
-                view.dispatchKeyEvent(KeyEvent.changeFlags(KeyEvent(KeyEvent.ACTION_UP, key), KeyEvent.FLAG_CANCELED))
+                view.dispatchKeyEvent(KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0))
+                view.dispatchKeyEvent(KeyEvent(time, time + 450, KeyEvent.ACTION_DOWN, key, 1))
+                view.dispatchKeyEvent(KeyEvent.changeFlags(KeyEvent(time, time + 600, KeyEvent.ACTION_UP, key, 0), KeyEvent.FLAG_CANCELED))
                 view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
                 view.onWindowFocusChanged(false)
                 view.onWindowFocusChanged(true)
@@ -552,6 +588,75 @@ class MediaPlaybackAndroidTest {
                 activePlayer.playbackState == Player.STATE_READY
         }
         compose.onNodeWithText("播放提示").assertDoesNotExist()
+    }
+
+    @Test
+    fun playbackPlaylistPlanner_identifiesSpeculativeNeighborHttpSourceErrors() {
+        val activeUrl = "https://cdn.example/active.mp4"
+        val neighborUrl = "https://cdn.example/next1.mp4"
+        val queuedUrls = setOf(activeUrl, neighborUrl)
+
+        val neighborHttpFailure = ExoPlaybackException.createForSource(
+            HttpDataSource.InvalidResponseCodeException(
+                503,
+                "Service Unavailable",
+                null,
+                emptyMap(),
+                DataSpec.Builder().setUri(neighborUrl.toUri()).build(),
+                ByteArray(0),
+            ),
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        )
+        assertTrue(
+            PlaybackPlaylistPlanner.isForeignQueuedSourceError(
+                neighborHttpFailure,
+                activeUrl,
+                queuedUrls,
+            ),
+        )
+
+        val activeHttpFailure = ExoPlaybackException.createForSource(
+            HttpDataSource.InvalidResponseCodeException(
+                503,
+                "Service Unavailable",
+                null,
+                emptyMap(),
+                DataSpec.Builder().setUri(activeUrl.toUri()).build(),
+                ByteArray(0),
+            ),
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        )
+        assertFalse(
+            PlaybackPlaylistPlanner.isForeignQueuedSourceError(
+                activeHttpFailure,
+                activeUrl,
+                queuedUrls,
+            ),
+        )
+
+        val nonHttpSourceError = ExoPlaybackException.createForSource(
+            IOException("generic io"),
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )
+        assertFalse(
+            PlaybackPlaylistPlanner.isForeignQueuedSourceError(
+                nonHttpSourceError,
+                activeUrl,
+                queuedUrls,
+            ),
+        )
+
+        val unexpectedError = ExoPlaybackException.createForUnexpected(
+            RuntimeException("boom"),
+            PlaybackException.ERROR_CODE_UNSPECIFIED,
+        )
+        assertFalse(
+            PlaybackPlaylistPlanner.isForeignQueuedSourceError(
+                unexpectedError,
+                activeUrl,
+                queuedUrls,
+            ),
+        )
     }
 
     private fun waitPastSeekDebounce() {

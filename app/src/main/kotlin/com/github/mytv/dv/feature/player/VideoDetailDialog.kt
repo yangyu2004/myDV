@@ -59,6 +59,7 @@ fun VideoDetailDialog(
     onToggleLike: ((VideoItem) -> Unit)? = null,
     onToggleCollect: ((VideoItem) -> Unit)? = null,
     onToggleFollow: ((UserProfile) -> Unit)? = null,
+    onOpenNavigation: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
 ) {
     val primaryFocus = remember { FocusRequester() }
@@ -69,6 +70,7 @@ fun VideoDetailDialog(
         onToggleLike != null ||
             onToggleCollect != null ||
             onToggleFollow != null ||
+            onOpenNavigation != null ||
             onSettings != null
         )
 
@@ -214,6 +216,17 @@ fun VideoDetailDialog(
                             TvActionButton(
                                 text = "查看作者作品",
                                 onClick = { onAuthor(author) },
+                                modifier = nextFocusModifier(),
+                            )
+                        }
+                        if (onOpenNavigation != null) {
+                            TvActionButton(
+                                text = "导航菜单",
+                                leadingGlyph = "☰",
+                                onClick = {
+                                    onDismiss()
+                                    onOpenNavigation()
+                                },
                                 modifier = nextFocusModifier(),
                             )
                         }

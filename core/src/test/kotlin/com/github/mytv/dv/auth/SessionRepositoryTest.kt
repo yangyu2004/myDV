@@ -203,4 +203,69 @@ class SessionRepositoryTest {
         job.join()
         assertTrue(cleared)
     }
+
+    @Test fun `startGuestSession prepares visitor cookie in memory without overwriting persistent store`() = runTest {
+        val store = MemoryStore()
+        val repository = SessionRepository(
+            store,
+            prepareCookie = { it.withValue("msToken", "acct-token") },
+            fetchCurrentUser = { user },
+            prepareGuestCookie = { SessionCookie.parse("ttwid=guest-ttwid; msToken=guest-token") },
+        )
+
+        val guest = repository.startGuestSession()
+        assertNotNull(guest)
+        assertTrue(guest.isGuest)
+        assertEquals(SessionRepository.GUEST_USER, guest.user)
+        assertEquals("guest-ttwid", guest.cookie.getValue("ttwid"))
+        assertNull(store.cookie, "Guest session must not pollute persistent account storage")
+        assertTrue(repository.activeCookieHeader!!.contains("ttwid=guest-ttwid"))
+
+        val signedIn = repository.signIn("sessionid=real-account")
+        assertFalse(signedIn.isGuest)
+        assertEquals(user, signedIn.user)
+        assertEquals("real-account", store.cookie!!.getValue("sessionid"))
+        assertEquals("acct-token", store.cookie!!.getValue("msToken"))
+    }
+
+    @Test fun `startGuestSession falls back to empty cookie offline only when requested`() = runTest {
+        val store = MemoryStore()
+        val repository = SessionRepository(
+            store,
+            fetchCurrentUser = { user },
+            prepareGuestCookie = { throw ApiException.Network() },
+        )
+
+        assertFailsWith<ApiException.Network> { repository.startGuestSession(allowFallbackEmptyCookie = false) }
+        val fallback = repository.startGuestSession(allowFallbackEmptyCookie = true)
+        assertNotNull(fallback)
+        assertTrue(fallback.isGuest)
+        assertTrue(fallback.cookie.isEmpty)
+        assertNull(repository.activeCookieHeader)
+        assertNull(store.cookie)
+    }
+
+    @Test fun `concurrent signIn supersedes slow startGuestSession without reverting activeCookieHeader`() = runTest {
+        val bootstrapStarted = CompletableDeferred<Unit>()
+        val finishBootstrap = CompletableDeferred<Unit>()
+        val store = MemoryStore()
+        val repository = SessionRepository(
+            store,
+            fetchCurrentUser = { user },
+            prepareGuestCookie = {
+                bootstrapStarted.complete(Unit)
+                finishBootstrap.await()
+                SessionCookie.parse("ttwid=stale-guest")
+            },
+        )
+
+        val guestJob = async { repository.startGuestSession() }
+        bootstrapStarted.await()
+        val account = repository.signIn("sessionid=winner-account")
+        assertEquals("sessionid=winner-account", repository.activeCookieHeader)
+        finishBootstrap.complete(Unit)
+        assertNull(guestJob.await())
+        assertEquals("sessionid=winner-account", repository.activeCookieHeader)
+        assertEquals(user, account.user)
+    }
 }

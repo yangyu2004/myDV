@@ -21,6 +21,13 @@ class BrowserSessionBootstrapper(
 ) {
     suspend fun prepareCookie(original: SessionCookie): SessionCookie {
         if (original.isEmpty) throw ApiException.LoginRequired()
+        return bootstrapCookie(original)
+    }
+
+    /** Bootstraps a visitor cookie (`s_v_web_id`, `ttwid`, `msToken`, `webId`) without an account login cookie. */
+    suspend fun prepareGuestCookie(): SessionCookie = bootstrapCookie(SessionCookie.EMPTY)
+
+    private suspend fun bootstrapCookie(original: SessionCookie): SessionCookie {
         var cookie = original
         if (cookie.getValue("s_v_web_id").isNullOrBlank()) cookie = cookie.withValue("s_v_web_id", createFingerprint())
         if (cookie.getValue("ttwid").isNullOrBlank()) {

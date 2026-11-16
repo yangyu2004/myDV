@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.github.mytv.dv.domain.model.HotSearchTerm
 import com.github.mytv.dv.domain.model.LiveRoom
 import com.github.mytv.dv.domain.model.VideoItem
+import com.github.mytv.dv.domain.pagination.PageLoadError
 import com.github.mytv.dv.domain.search.SearchTopic
 import com.github.mytv.dv.feature.common.LiveRoomCard
 import com.github.mytv.dv.feature.common.ObserveGridAutoPagination
@@ -75,12 +76,17 @@ fun DiscoveryScreen(
     onSearchLanding: () -> Unit = {},
     overrideReturnKey: String? = null,
     onOverrideReturnConsumed: () -> Unit = {},
+    onOpenLogin: (() -> Unit)? = null,
+    onStartPairing: (() -> Unit)? = null,
+    onOpenWebQr: (() -> Unit)? = null,
+    onRetrySavedSession: (() -> Unit)? = null,
 ) {
     val isLive = state.section == BrowserSection.LIVE
+    val isGuestLiveGate = isLive && state.isGuest
     val isSearch = state.section == BrowserSection.SEARCH
     val showHotSearches = isSearch && state.searchQuery.isEmpty()
     val isLoading = if (isLive) state.isLoadingLiveRooms else state.videos.isLoading
-    val error = state.discoveryError ?: state.videos.error?.message()
+    val error = state.discoveryError ?: state.videos.error?.message(state.isGuest)
 
     val subtitle = when {
         isLive -> "关注主播实时动态 · 播放中按上下键切换直播间"
@@ -150,7 +156,7 @@ fun DiscoveryScreen(
                         onClick = onSearch,
                     )
                 }
-            } else {
+            } else if (!isGuestLiveGate) {
                 TvActionButton(
                     text = "刷新",
                     leadingGlyph = "↻",
@@ -239,7 +245,66 @@ fun DiscoveryScreen(
                         }
                     }
                 }
-                isLive -> items(state.liveRooms, key = { it.roomId }) { room ->
+                isLive -> if (isGuestLiveGate) {
+                    item(key = "guest-live-login-card", span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 22.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = "「关注的直播」需先登录抖音账号",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "当前处于游客浏览模式，仍可正常观看推荐短视频与搜索内容；登录后即可查看你关注主播的实时直播",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (onOpenLogin != null || onStartPairing != null || onOpenWebQr != null || (state.canRetrySavedSession && onRetrySavedSession != null)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        if (onOpenLogin != null) {
+                                            TvActionButton(
+                                                text = "登录",
+                                                isPrimary = true,
+                                                onClick = onOpenLogin,
+                                            )
+                                        }
+                                        if (onStartPairing != null) {
+                                            TvActionButton(
+                                                text = "手机扫码登录",
+                                                onClick = onStartPairing,
+                                            )
+                                        }
+                                        if (onOpenWebQr != null) {
+                                            TvActionButton(
+                                                text = "网页直扫登录",
+                                                onClick = onOpenWebQr,
+                                            )
+                                        }
+                                        if (state.canRetrySavedSession && onRetrySavedSession != null) {
+                                            TvActionButton(
+                                                text = "重试已保存的登录",
+                                                onClick = onRetrySavedSession,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else items(state.liveRooms, key = { it.roomId }) { room ->
                     LiveRoomCard(
                         room = room,
                         modifier = Modifier.restoreGridReturnFocus(returnFocus, room.roomId),
@@ -266,7 +331,7 @@ fun DiscoveryScreen(
                 ) {
                     val isEmpty = if (isLive) state.liveRooms.isEmpty() else state.videos.items.isEmpty()
                     val hasMore = !isLive && state.videos.hasMore
-                    if (!isLoading && isEmpty && !hasMore && error == null && !showHotSearches) {
+                    if (!isLoading && isEmpty && !hasMore && error == null && !showHotSearches && !isGuestLiveGate) {
                         TvStatusCard(
                             title = if (isLive) "暂无关注的直播" else "暂无内容",
                             subtitle = if (isLive) "你关注的主播当前未开播，稍后刷新再看看" else "试试刷新页面或切换其他频道浏览",
@@ -278,11 +343,12 @@ fun DiscoveryScreen(
                                 TvPaginationLoadingBar()
                             }
                             state.videos.error != null || state.videos.hasMore -> {
-                                Box(
+                                FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 4.dp),
-                                    contentAlignment = Alignment.Center,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     TvActionButton(
                                         text = if (state.videos.error != null) "重试加载" else "加载更多",
@@ -290,6 +356,12 @@ fun DiscoveryScreen(
                                         onClick = { if (!isLoading) onNext() },
                                         modifier = Modifier.widthIn(min = 240.dp),
                                     )
+                                    if (state.isGuest && state.videos.error == PageLoadError.LOGIN_REQUIRED && onOpenLogin != null) {
+                                        TvActionButton(
+                                            text = "登录账号",
+                                            onClick = onOpenLogin,
+                                        )
+                                    }
                                 }
                             }
                             state.videos.items.isNotEmpty() -> {

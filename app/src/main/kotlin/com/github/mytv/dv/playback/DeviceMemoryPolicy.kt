@@ -34,9 +34,9 @@ object DeviceMemoryPolicy {
         val windowSize: Int,
     ) {
         companion object {
-            val LOW = PreloadConfig(threadCount = 1, maxPreloadBytes = 1L * 1024L * 1024L, windowSize = 2)
-            val MID = PreloadConfig(threadCount = 2, maxPreloadBytes = 2L * 1024L * 1024L, windowSize = 3)
-            val HIGH = PreloadConfig(threadCount = 2, maxPreloadBytes = 3L * 1024L * 1024L, windowSize = 5)
+            val LOW = PreloadConfig(threadCount = 1, maxPreloadBytes = 3L * 1024L * 1024L, windowSize = 2)
+            val MID = PreloadConfig(threadCount = 2, maxPreloadBytes = 4L * 1024L * 1024L, windowSize = 3)
+            val HIGH = PreloadConfig(threadCount = 2, maxPreloadBytes = 6L * 1024L * 1024L, windowSize = 5)
         }
     }
 
@@ -59,20 +59,20 @@ object DeviceMemoryPolicy {
     private const val DEFAULT_MEMORY_CLASS_FALLBACK = LOW_MEMORY_CLASS_MAX
     private const val DEFAULT_TOTAL_MEM_FALLBACK = TWO_GB_BYTES
 
-    // MediaCache Disk Limits
-    const val DISK_CACHE_LOW_BYTES = 64L * 1024L * 1024L    // 64 MB
-    const val DISK_CACHE_MID_BYTES = 128L * 1024L * 1024L   // 128 MB
-    const val DISK_CACHE_HIGH_BYTES = 256L * 1024L * 1024L  // 256 MB
+    // MediaCache Disk Limits (stored on internal flash, zero Java heap cost)
+    const val DISK_CACHE_LOW_BYTES = 256L * 1024L * 1024L   // 256 MB
+    const val DISK_CACHE_MID_BYTES = 384L * 1024L * 1024L   // 384 MB
+    const val DISK_CACHE_HIGH_BYTES = 512L * 1024L * 1024L  // 512 MB
 
     // Player Memory Buffer Caps (LoadControl targetBufferBytes)
-    const val TARGET_BUFFER_LOW_BYTES = 8 * 1024 * 1024     // 8 MB
-    const val TARGET_BUFFER_MID_BYTES = 24 * 1024 * 1024    // 24 MB
+    const val TARGET_BUFFER_LOW_BYTES = 10 * 1024 * 1024    // 10 MB (256 MB disk cache handles long-video retention cleanly without Dalvik GC pressure)
+    const val TARGET_BUFFER_MID_BYTES = 20 * 1024 * 1024    // 20 MB
     const val TARGET_BUFFER_HIGH_BYTES = 32 * 1024 * 1024   // 32 MB
 
     // Player Buffer Durations (minBufferMs, maxBufferMs)
-    val BUFFER_DURATIONS_LOW_MS = Pair(4_000, 12_000)
-    val BUFFER_DURATIONS_MID_MS = Pair(6_000, 20_000)
-    val BUFFER_DURATIONS_HIGH_MS = Pair(8_000, 24_000)
+    val BUFFER_DURATIONS_LOW_MS = Pair(8_000, 22_000)
+    val BUFFER_DURATIONS_MID_MS = Pair(12_000, 32_000)
+    val BUFFER_DURATIONS_HIGH_MS = Pair(15_000, 40_000)
 
     /**
      * Abstraction to read hardware memory snapshot from Context, allowing
@@ -146,7 +146,7 @@ object DeviceMemoryPolicy {
 
     /**
      * Resolves the disk cache size in bytes for [MediaCache].
-     * Low-RAM: 64MB, Mid-RAM: 128MB, High-RAM: 256MB.
+     * Low-RAM: 256MB, Mid-RAM: 384MB, High-RAM: 512MB.
      */
     fun resolveMediaCacheDiskBytes(tier: MemoryTier): Long = when (tier) {
         MemoryTier.LOW -> DISK_CACHE_LOW_BYTES
@@ -162,7 +162,7 @@ object DeviceMemoryPolicy {
 
     /**
      * Resolves the player memory buffer limit in bytes for ExoPlayer LoadControl.
-     * Low-RAM: 8MB, Mid-RAM: 24MB, High-RAM: 32MB.
+     * Low-RAM: 10MB, Mid-RAM: 20MB, High-RAM: 32MB.
      */
     fun resolveTargetBufferBytes(tier: MemoryTier): Int = when (tier) {
         MemoryTier.LOW -> TARGET_BUFFER_LOW_BYTES
@@ -178,7 +178,7 @@ object DeviceMemoryPolicy {
 
     /**
      * Resolves the playback buffer duration window (minBufferMs to maxBufferMs).
-     * Low-RAM: (4_000ms, 12_000ms), Mid-RAM: (6_000ms, 20_000ms), High-RAM: (8_000ms, 24_000ms).
+     * Low-RAM: (8_000ms, 22_000ms), Mid-RAM: (12_000ms, 32_000ms), High-RAM: (15_000ms, 40_000ms).
      */
     fun resolveBufferDurationsMs(tier: MemoryTier): Pair<Int, Int> = when (tier) {
         MemoryTier.LOW -> BUFFER_DURATIONS_LOW_MS
@@ -193,8 +193,27 @@ object DeviceMemoryPolicy {
         resolveBufferDurationsMs(resolveTier(context))
 
     /**
+     * Resolves how many past/ahead adjacent items to keep inside ExoPlayer's live playlist window.
+     * Low-RAM keeps only `(0, 1)` so next-video swipe stays instant without retaining multiple decoded periods.
+     */
+    fun resolvePlaylistWindowBounds(tier: MemoryTier): Pair<Int, Int> = when (tier) {
+        MemoryTier.LOW -> 0 to 1
+        MemoryTier.MID -> 1 to 2
+        MemoryTier.HIGH -> 1 to 2
+    }
+
+    /**
+     * Resolves how many upcoming video covers Coil should pre-warm in memory while playing.
+     */
+    fun resolveCoverPrewarmCount(tier: MemoryTier): Int = when (tier) {
+        MemoryTier.LOW -> 1
+        MemoryTier.MID -> 2
+        MemoryTier.HIGH -> 3
+    }
+
+    /**
      * Resolves the preload policy configuration (threadCount, maxPreloadBytes, windowSize).
-     * Low-RAM: (1 thread, 1.0MB, 2 items), Mid-RAM: (2 threads, 2.0MB, 3 items), High-RAM: (2 threads, 3.0MB, 5 items).
+     * Low-RAM: (1 thread, 3.0MB, 2 items), Mid-RAM: (2 threads, 4.0MB, 3 items), High-RAM: (2 threads, 6.0MB, 5 items).
      */
     fun resolvePreloadConfig(tier: MemoryTier): PreloadConfig = when (tier) {
         MemoryTier.LOW -> PreloadConfig.LOW
