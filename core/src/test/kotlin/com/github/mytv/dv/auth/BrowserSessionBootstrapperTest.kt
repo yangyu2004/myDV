@@ -200,4 +200,62 @@ class BrowserSessionBootstrapperTest {
         assertNull(registration.takeRequest().getHeader("Cookie"))
         assertTrue(landing.takeRequest().getHeader("Cookie")!!.contains("ttwid=guest-device"))
     }
+
+    @Test fun `seeded prepareGuestCookie reuses fingerprint and ttwid and populates msToken via MsTokenClient`() = runBlocking<Unit> {
+        val reportServer = MockWebServer().apply { start() }
+        try {
+            val valid128 = "B".repeat(126) + "=="
+            reportServer.enqueue(MockResponse().addHeader("Set-Cookie", "msToken=$valid128; Path=/").setBody("{}"))
+            landing.enqueue(MockResponse().setBody("""<html><body>JS challenge</body></html>"""))
+
+            val withMsToken = BrowserSessionBootstrapper(
+                transport = HttpTransport(client),
+                landingUrl = landing.url("/?recommend=1"),
+                registrationUrl = registration.url("/register"),
+                createFingerprint = { "verify_should_not_replace" },
+                msTokenClient = MsTokenClient(HttpTransport(client), reportUrl = reportServer.url("/web/report")),
+            )
+
+            val seed = SessionCookie.parse("s_v_web_id=verify_persisted; ttwid=persisted-ttwid")
+            val result = withMsToken.prepareGuestCookie(seed)
+            assertEquals("verify_persisted", result.getValue("s_v_web_id"))
+            assertEquals("persisted-ttwid", result.getValue("ttwid"))
+            assertEquals(valid128, result.getValue("msToken"))
+            assertEquals(0, registration.requestCount)
+            assertEquals("1", landing.takeRequest().requestUrl!!.queryParameter("recommend"))
+            assertEquals(1, reportServer.requestCount)
+        } finally {
+            reportServer.shutdown()
+        }
+    }
+
+    @Test fun `MsTokenClient does not override explicit landing deletion or replace live token on report failure`() = runBlocking<Unit> {
+        val reportServer = MockWebServer().apply { start() }
+        try {
+            val bootstrapper = BrowserSessionBootstrapper(
+                transport = HttpTransport(client),
+                landingUrl = landing.url("/?recommend=1"),
+                registrationUrl = registration.url("/register"),
+                msTokenClient = MsTokenClient(
+                    transport = HttpTransport(client),
+                    reportUrl = reportServer.url("/web/report"),
+                    generateFallbackToken = { "fallback_never_used==" },
+                ),
+            )
+
+            // 1) Explicit Set-Cookie deletion must still keep msToken absent.
+            landing.enqueue(MockResponse().addHeader("Set-Cookie", "msToken=deleted; Max-Age=0; Path=/").setBody("{}"))
+            val deleted = bootstrapper.prepareCookie(SessionCookie.parse("sessionid=s; ttwid=t; msToken=old"))
+            assertNull(deleted.getValue("msToken"))
+            assertEquals(0, reportServer.requestCount)
+
+            // 2) Failed mssdk report must preserve an already-present token instead of clobbering with fallback.
+            landing.enqueue(MockResponse().setBody("{}"))
+            reportServer.enqueue(MockResponse().setResponseCode(503))
+            val preserved = bootstrapper.prepareGuestCookie(SessionCookie.parse("ttwid=t; s_v_web_id=v; msToken=real_existing_token"))
+            assertEquals("real_existing_token", preserved.getValue("msToken"))
+        } finally {
+            reportServer.shutdown()
+        }
+    }
 }

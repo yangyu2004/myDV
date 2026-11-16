@@ -11,6 +11,7 @@ import java.net.URLEncoder
 class DouyinRequestFactory(
     private val signer: RequestSigner,
     private val baseUrl: HttpUrl = "https://www.douyin.com/".toHttpUrl(),
+    private val onCookiesRotated: (baseHeader: String, updates: Map<String, String?>) -> Unit = { _, _ -> },
 ) {
     private class CookieScopeTag(val baseHeader: String) {
         override fun toString(): String = "CookieScopeTag([REDACTED])"
@@ -41,6 +42,7 @@ class DouyinRequestFactory(
     ) {
         if (cookies.isEmpty()) return
         val scopeTag = request.tag(CookieScopeTag::class.java) ?: return
+        val updates = linkedMapOf<String, String?>()
         synchronized(rotationLock) {
             if (activeBaseHeader == null) {
                 activeBaseHeader = scopeTag.baseHeader
@@ -51,17 +53,24 @@ class DouyinRequestFactory(
                 if (!received.matches(request.url)) continue
                 if (received.expiresAt <= nowMillis) {
                     if (received.name !in PROTECTED_SESSION_COOKIES) {
-                        rotatedCookies[received.name] = null
+                        if (received.name !in rotatedCookies || rotatedCookies[received.name] != null) {
+                            rotatedCookies[received.name] = null
+                            updates[received.name] = null
+                        }
                     }
                 } else if (received.value.isNotBlank()) {
                     val isValid = runCatching {
                         SessionCookie.parse("${received.name}=${received.value}")
                     }.isSuccess
-                    if (isValid) {
+                    if (isValid && rotatedCookies[received.name] != received.value) {
                         rotatedCookies[received.name] = received.value
+                        updates[received.name] = received.value
                     }
                 }
             }
+        }
+        if (updates.isNotEmpty()) {
+            runCatching { onCookiesRotated(scopeTag.baseHeader, updates.toMap()) }
         }
     }
 

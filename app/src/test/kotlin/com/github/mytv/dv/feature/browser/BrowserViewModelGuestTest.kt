@@ -80,7 +80,7 @@ class BrowserViewModelGuestTest {
 
     private fun createModel(
         sessionStore: SessionStore,
-        prepareGuestCookie: suspend () -> SessionCookie = { SessionCookie.parse("ttwid=guest; msToken=g") },
+        prepareGuestCookie: suspend (SessionCookie) -> SessionCookie = { _ -> SessionCookie.parse("ttwid=guest; msToken=g") },
         recommendationHistory: InMemoryRecommendationHistoryStore = InMemoryRecommendationHistoryStore(),
         searchHistory: SearchHistoryRepository = SearchHistoryRepository(InMemorySearchHistoryStore()),
         onSignOutCleanup: () -> Unit = {},
@@ -209,7 +209,7 @@ class BrowserViewModelGuestTest {
         }
         val model = createModel(
             store,
-            prepareGuestCookie = {
+            prepareGuestCookie = { _ ->
                 bootstrapAttempts.incrementAndGet()
                 if (offline.get()) throw ApiException.Network()
                 SessionCookie.parse("ttwid=recovered-guest")

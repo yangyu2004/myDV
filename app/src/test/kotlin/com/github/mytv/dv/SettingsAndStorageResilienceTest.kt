@@ -3,6 +3,7 @@ package com.github.mytv.dv
 import android.content.SharedPreferences
 import com.github.mytv.dv.app.MyDvApplication
 import com.github.mytv.dv.auth.EncryptedSessionStore
+import com.github.mytv.dv.auth.PreferencesGuestSessionStore
 import com.github.mytv.dv.auth.SessionCookie
 import com.github.mytv.dv.auth.SessionStorageException
 import com.github.mytv.dv.domain.danmaku.DanmakuFontSize
@@ -288,6 +289,27 @@ class SettingsAndStorageResilienceTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test fun guestSessionStorePersistsVisitorMetadataAndStripsAccountCookies() = runBlocking {
+        val prefs = MapSharedPreferences()
+        val guestStore = PreferencesGuestSessionStore { prefs }
+        val polluted = SessionCookie.parse(
+            "sessionid=secret-user; sid_tt=secret-sid; ttwid=guest-ttwid; s_v_web_id=verify_123; msToken=ms-abc",
+        ).withWebId("77665544")
+
+        guestStore.writeCookie(polluted)
+        val restored = guestStore.readCookie()
+        assertNotNull(restored)
+        assertNull(restored!!.getValue("sessionid"))
+        assertNull(restored.getValue("sid_tt"))
+        assertEquals("guest-ttwid", restored.getValue("ttwid"))
+        assertEquals("verify_123", restored.getValue("s_v_web_id"))
+        assertEquals("ms-abc", restored.getValue("msToken"))
+        assertEquals("77665544", restored.webId)
+
+        guestStore.clearCookie()
+        assertNull(guestStore.readCookie())
     }
 
     private fun newAesKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()

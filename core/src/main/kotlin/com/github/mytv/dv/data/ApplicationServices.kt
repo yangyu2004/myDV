@@ -13,10 +13,24 @@ class ApplicationServices(
         .callTimeout(45, TimeUnit.SECONDS)
         .followRedirects(false)
         .build(),
+    onCookiesRotated: (baseHeader: String, updates: Map<String, String?>) -> Unit = { _, _ -> },
 ) : Closeable {
-    private val requestFactory = DouyinRequestFactory(LegacyRequestSigner())
+    @Volatile
+    private var cookieRotationListener: (String, Map<String, String?>) -> Unit = onCookiesRotated
+    private val transport = HttpTransport(client)
+    private val msTokenClient = com.github.mytv.dv.auth.MsTokenClient(transport)
+    private val requestFactory = DouyinRequestFactory(LegacyRequestSigner()) { origin, updates ->
+        cookieRotationListener(origin, updates)
+    }
+
+    fun setOnCookiesRotatedListener(listener: (baseHeader: String, updates: Map<String, String?>) -> Unit) {
+        cookieRotationListener = listener
+    }
     val releases = ReleaseRepository(HttpTransport(client, allowHttpsRedirects = true))
-    val sessionBootstrap = com.github.mytv.dv.auth.BrowserSessionBootstrapper(HttpTransport(client))
+    val sessionBootstrap = com.github.mytv.dv.auth.BrowserSessionBootstrapper(
+        transport = transport,
+        msTokenClient = msTokenClient,
+    )
     val videos = VideoRepository(
         DouyinApiClient(
             requestFactory,

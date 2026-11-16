@@ -1,7 +1,9 @@
 package com.github.mytv.dv.network
 
 import com.github.mytv.dv.auth.SessionCookie
+import okhttp3.Cookie
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlin.test.*
 
 class DouyinRequestFactoryTest {
@@ -121,5 +123,30 @@ class DouyinRequestFactoryTest {
         assertEquals("0", fields["item_type"])
         assertEquals("1", fields["type"])
         assertFalse(fields.containsKey("a_bogus"))
+    }
+
+    @Test fun `absorbResponseCookies emits delta updates once per change and protects session credentials`() {
+        val emissions = mutableListOf<Pair<String, Map<String, String?>>>()
+        val factory = DouyinRequestFactory(
+            signer = RequestSigner { _, _ -> "sig" },
+            onCookiesRotated = { origin, updates -> emissions += origin to updates },
+        )
+        val initial = SessionCookie.parse("sessionid=acct-1; msToken=old; ttwid=t1")
+        val request = factory.createGetRequest("/aweme/v1/web/tab/feed/", emptyMap(), initial)
+        val origin = initial.toRequestHeader()
+        val url = "https://www.douyin.com/aweme/v1/web/tab/feed/".toHttpUrl()
+
+        val firstCookies = listOf(
+            Cookie.parse(url, "msToken=new-1; Path=/")!!,
+            Cookie.parse(url, "sessionid=deleted; Max-Age=0; Path=/")!!,
+        )
+        factory.absorbResponseCookies(request, firstCookies, nowMillis = 1_000L)
+        assertEquals(1, emissions.size)
+        assertEquals(origin, emissions[0].first)
+        assertEquals(mapOf("msToken" to "new-1"), emissions[0].second)
+
+        // Duplicate identical cookie must not re-trigger persistence writes.
+        factory.absorbResponseCookies(request, listOf(Cookie.parse(url, "msToken=new-1; Path=/")!!), nowMillis = 2_000L)
+        assertEquals(1, emissions.size)
     }
 }

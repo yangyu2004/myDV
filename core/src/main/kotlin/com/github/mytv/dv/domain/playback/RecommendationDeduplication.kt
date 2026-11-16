@@ -80,6 +80,7 @@ class InMemoryRecommendationHistoryStore : RecommendationHistoryStore {
 object RecommendationDeduplicator {
     const val DEFAULT_MIN_VISIBLE_UNSEEN_ITEMS = 6
     const val DEFAULT_MAX_EXTRA_ADVANCES = 3
+    const val DEFAULT_BASE_REFRESH_INDEX = 1L
 
     suspend fun loadFilteredPage(
         requestCursor: Long,
@@ -90,18 +91,25 @@ object RecommendationDeduplicator {
         minVisibleUnseenItems: Int = DEFAULT_MIN_VISIBLE_UNSEEN_ITEMS,
         maxExtraPageAdvances: Int = DEFAULT_MAX_EXTRA_ADVANCES,
         onColdStartOffsetResolved: (Long) -> Unit = {},
+        baseStartCursor: Long = 0L,
     ): Page<VideoItem> {
-        var effectiveStart = if (requestCursor == 0L && excludedIds.isNotEmpty()) {
+        require(baseStartCursor >= 0L) { "baseStartCursor must be >= 0" }
+        val boundedOffset = if (excludedIds.isNotEmpty()) {
             coldStartOffset.coerceIn(0L, InMemoryRecommendationHistoryStore.MAX_COLD_START_OFFSET)
+        } else {
+            0L
+        }
+        var effectiveStart = if (requestCursor == 0L) {
+            baseStartCursor + boundedOffset
         } else {
             requestCursor
         }
 
         var currentPage = fetchPage(effectiveStart)
-        if (requestCursor == 0L && effectiveStart > 0L && currentPage.items.isEmpty()) {
-            effectiveStart = 0L
+        if (requestCursor == 0L && effectiveStart > baseStartCursor && currentPage.items.isEmpty()) {
+            effectiveStart = baseStartCursor
             onColdStartOffsetResolved(0L)
-            currentPage = fetchPage(0L)
+            currentPage = fetchPage(baseStartCursor)
         }
 
         val unseenItems = ArrayList<VideoItem>()
@@ -156,19 +164,21 @@ object RecommendationDeduplicator {
         }
 
         if (requestCursor == 0L) {
+            val relativeOffset = (effectiveStart - baseStartCursor).coerceAtLeast(0L)
             val nextSeed = if (excludedIds.isEmpty()) {
                 0L
             } else {
                 val maxSeed = InMemoryRecommendationHistoryStore.MAX_COLD_START_OFFSET
                 val step = InMemoryRecommendationHistoryStore.COLD_START_STEP
-                val candidate = effectiveStart + step
+                val candidate = relativeOffset + step
                 if (candidate > maxSeed) 0L else candidate
             }
             onColdStartOffsetResolved(nextSeed)
         }
 
         val finalItems = if (unseenItems.isNotEmpty()) unseenItems else fallbackRawItems
-        val normalizedCursor = if (latestHasMore) maxOf(latestCursor, requestCursor + 1L) else latestCursor
+        val minNextCursor = maxOf(requestCursor + 1L, effectiveStart + 1L)
+        val normalizedCursor = if (latestHasMore) maxOf(latestCursor, minNextCursor) else latestCursor
         return Page(finalItems, normalizedCursor, latestHasMore)
     }
 }

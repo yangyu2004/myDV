@@ -14,10 +14,11 @@ import java.util.UUID
 /** Reconstructs o5/a0's browser bootstrap without executing website scripts. */
 class BrowserSessionBootstrapper(
     private val transport: HttpTransport,
-    private val landingUrl: HttpUrl = "https://www.douyin.com/".toHttpUrl(),
+    private val landingUrl: HttpUrl = "https://www.douyin.com/?recommend=1".toHttpUrl(),
     private val registrationUrl: HttpUrl = "https://ttwid.bytedance.com/ttwid/union/register/".toHttpUrl(),
     private val createFingerprint: () -> String = { "verify_" + UUID.randomUUID().toString().replace('-', '_') },
     private val currentTimeMillis: () -> Long = System::currentTimeMillis,
+    private val msTokenClient: MsTokenClient? = null,
 ) {
     suspend fun prepareCookie(original: SessionCookie): SessionCookie {
         if (original.isEmpty) throw ApiException.LoginRequired()
@@ -25,7 +26,8 @@ class BrowserSessionBootstrapper(
     }
 
     /** Bootstraps a visitor cookie (`s_v_web_id`, `ttwid`, `msToken`, `webId`) without an account login cookie. */
-    suspend fun prepareGuestCookie(): SessionCookie = bootstrapCookie(SessionCookie.EMPTY)
+    suspend fun prepareGuestCookie(original: SessionCookie = SessionCookie.EMPTY): SessionCookie =
+        bootstrapCookie(original)
 
     private suspend fun bootstrapCookie(original: SessionCookie): SessionCookie {
         var cookie = original
@@ -63,9 +65,29 @@ class BrowserSessionBootstrapper(
                 }
             }
             cookie = page.cookie
-            target = page.redirect ?: return cookie
+            val nextTarget = page.redirect
+            if (nextTarget == null) {
+                return completeMsTokenIfNeeded(cookie, responseCookieNames)
+            }
+            target = nextTarget
         }
         throw ApiException.InvalidResponse()
+    }
+
+    private suspend fun completeMsTokenIfNeeded(
+        cookie: SessionCookie,
+        responseCookieNames: Set<String>,
+    ): SessionCookie {
+        val reporter = msTokenClient ?: return cookie
+        if ("msToken" in responseCookieNames) return cookie
+        val existing = cookie.getValue("msToken")
+        val resolved = if (existing.isNullOrBlank()) {
+            reporter.fetchOrGenerate()
+        } else {
+            // Only replace an existing msToken if mssdk actually returns a live token; never overwrite with random fallback.
+            reporter.fetchLiveMsToken() ?: return cookie
+        }
+        return runCatching { cookie.withValue("msToken", resolved) }.getOrElse { cookie }
     }
 
     private suspend fun registerBrowser(): String {

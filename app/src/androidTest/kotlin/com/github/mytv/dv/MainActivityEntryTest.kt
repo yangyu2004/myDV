@@ -66,7 +66,7 @@ class MainActivityEntryTest {
         application = ApplicationProvider.getApplicationContext()
         storage = EncryptedSessionStore(application)
         storage.clearCookie()
-        for (name in listOf("playback", "appearance", "search-history")) {
+        for (name in listOf("playback", "appearance", "search-history", "mydv_guest_session", "mydv_douyin_watched_recommendations")) {
             application.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
         PlaybackSettingsStore(application).save(PlaybackSettings(browseMode = BrowseMode.GRID_LIST))
@@ -242,7 +242,7 @@ class MainActivityEntryTest {
         awaitText("刷新后内容")
         compose.onNodeWithText("刷新前内容").assertDoesNotExist()
         compose.onNodeWithText("重试加载").assertDoesNotExist()
-        assertEquals(listOf("0", "0", "0"), cursors)
+        assertEquals(if (isFollowing) listOf("0", "0", "0") else listOf("1", "1", "1"), cursors)
     }
 
     @Test fun formalEntryPlaybackSettingsAuthorReturnAndRecreationPreservePausedMedia() = runBlocking<Unit> {

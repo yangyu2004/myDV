@@ -209,8 +209,8 @@ class SessionRepositoryTest {
         val repository = SessionRepository(
             store,
             prepareCookie = { it.withValue("msToken", "acct-token") },
+            prepareGuestCookie = { _ -> SessionCookie.parse("ttwid=guest-ttwid; msToken=guest-token") },
             fetchCurrentUser = { user },
-            prepareGuestCookie = { SessionCookie.parse("ttwid=guest-ttwid; msToken=guest-token") },
         )
 
         val guest = repository.startGuestSession()
@@ -232,8 +232,8 @@ class SessionRepositoryTest {
         val store = MemoryStore()
         val repository = SessionRepository(
             store,
+            prepareGuestCookie = { _ -> throw ApiException.Network() },
             fetchCurrentUser = { user },
-            prepareGuestCookie = { throw ApiException.Network() },
         )
 
         assertFailsWith<ApiException.Network> { repository.startGuestSession(allowFallbackEmptyCookie = false) }
@@ -251,12 +251,12 @@ class SessionRepositoryTest {
         val store = MemoryStore()
         val repository = SessionRepository(
             store,
-            fetchCurrentUser = { user },
-            prepareGuestCookie = {
+            prepareGuestCookie = { _ ->
                 bootstrapStarted.complete(Unit)
                 finishBootstrap.await()
                 SessionCookie.parse("ttwid=stale-guest")
             },
+            fetchCurrentUser = { user },
         )
 
         val guestJob = async { repository.startGuestSession() }
@@ -267,5 +267,69 @@ class SessionRepositoryTest {
         assertNull(guestJob.await())
         assertEquals("sessionid=winner-account", repository.activeCookieHeader)
         assertEquals(user, account.user)
+    }
+
+    @Test fun `startGuestSession persists visitor cookie to guestStore, reuses seed, and offline retains cached visitor`() = runTest {
+        val accountStore = MemoryStore()
+        val guestStore = MemoryStore()
+        var offline = false
+        val seenSeeds = mutableListOf<SessionCookie>()
+        val repository = SessionRepository(
+            accountStore,
+            prepareGuestCookie = { seed ->
+                seenSeeds += seed
+                if (offline) throw ApiException.Network()
+                if (seed.isEmpty) SessionCookie.parse("s_v_web_id=verify_1; ttwid=t1; msToken=m1")
+                else seed.withValue("msToken", "m2")
+            },
+            guestStore = guestStore,
+            fetchCurrentUser = { user },
+        )
+
+        val first = repository.startGuestSession()!!
+        assertEquals("t1", first.cookie.getValue("ttwid"))
+        assertEquals("t1", guestStore.cookie?.getValue("ttwid"))
+        assertNull(accountStore.cookie)
+
+        val second = repository.startGuestSession()!!
+        assertEquals("t1", seenSeeds.last().getValue("ttwid"))
+        assertEquals("m2", second.cookie.getValue("msToken"))
+        assertEquals("m2", guestStore.cookie?.getValue("msToken"))
+
+        offline = true
+        val offlineReuse = repository.startGuestSession()!!
+        assertEquals("t1", offlineReuse.cookie.getValue("ttwid"))
+        assertEquals("m2", offlineReuse.cookie.getValue("msToken"))
+        assertNull(accountStore.cookie)
+    }
+
+    @Test fun `updateRotatedCookies persists rotated values for active session and rejects stale session after signOut`() = runTest {
+        val accountStore = MemoryStore()
+        val guestStore = MemoryStore()
+        val repository = SessionRepository(
+            accountStore,
+            prepareGuestCookie = { _ -> SessionCookie.parse("ttwid=g1; msToken=gm1") },
+            guestStore = guestStore,
+            fetchCurrentUser = { user },
+        )
+
+        val guest = repository.startGuestSession()!!
+        val guestOrigin = guest.cookie.toRequestHeader()
+        repository.updateRotatedCookies(guestOrigin, mapOf("msToken" to "gm2", "odin_tt" to "g_odin"))
+        assertEquals("gm2", guestStore.cookie?.getValue("msToken"))
+        assertEquals("g_odin", guestStore.cookie?.getValue("odin_tt"))
+        assertNull(accountStore.cookie)
+
+        val signedIn = repository.signIn("sessionid=acct1; msToken=am1")
+        val acctOrigin = signedIn.cookie.toRequestHeader()
+        repository.updateRotatedCookies(guestOrigin, mapOf("msToken" to "stale_guest_write"))
+        assertEquals("am1", accountStore.cookie?.getValue("msToken"))
+
+        repository.updateRotatedCookies(acctOrigin, mapOf("msToken" to "am2"))
+        assertEquals("am2", accountStore.cookie?.getValue("msToken"))
+
+        repository.signOut()
+        repository.updateRotatedCookies(acctOrigin, mapOf("msToken" to "after_signout"))
+        assertNull(accountStore.cookie)
     }
 }

@@ -1507,6 +1507,7 @@ class BrowserViewModel(
                 onColdStartOffsetResolved = { resolvedOffset ->
                     recommendationHistory.updateColdStartOffset(accountId, resolvedOffset)
                 },
+                baseStartCursor = RecommendationDeduplicator.DEFAULT_BASE_REFRESH_INDEX,
             )
         }
     }
@@ -1758,7 +1759,10 @@ class BrowserViewModel(
                     val controller = PaginatedListController<VideoItem>({ it.videoId }) { cursor ->
                         val effectiveSession = ensureGuestBootstrappedIfNeeded(account)
                         when (route.section) {
-                            BrowserSection.RECOMMENDED -> repository.fetchRecommendations(effectiveSession.cookie, cursor)
+                            BrowserSection.RECOMMENDED -> repository.fetchRecommendations(
+                                effectiveSession.cookie,
+                                cursor.coerceAtLeast(RecommendationDeduplicator.DEFAULT_BASE_REFRESH_INDEX),
+                            )
                             BrowserSection.SEARCH -> repository.searchVideos(effectiveSession.cookie, route.searchQuery, cursor)
                             BrowserSection.LIBRARY -> repository.fetchVideos(
                                 when (route.selectedTab) {

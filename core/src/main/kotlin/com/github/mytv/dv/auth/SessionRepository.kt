@@ -23,13 +23,16 @@ class AuthenticatedSession(
 class SessionRepository(
     private val store: SessionStore,
     private val prepareCookie: suspend (SessionCookie) -> SessionCookie = { it },
-    private val prepareGuestCookie: (suspend () -> SessionCookie)? = null,
+    private val prepareGuestCookie: (suspend (SessionCookie) -> SessionCookie)? = null,
+    private val guestStore: SessionStore? = null,
     private val fetchCurrentUser: suspend (SessionCookie) -> UserProfile,
 ) {
     private val operationSequence = AtomicLong()
     private val storageMutex = Mutex()
     private var latestCommittedSignInId = 0L
     private var latestSignOutId = 0L
+    private var currentCommittedSession: AuthenticatedSession? = null
+    private var currentSessionOriginHeader: String? = null
 
     @Volatile
     var activeCookieHeader: String? = null
@@ -50,29 +53,44 @@ class SessionRepository(
         return session
     }
 
-    /** Starts an in-memory visitor session without touching the persisted account cookie store. */
+    /** Starts a visitor session using dedicated guest storage without polluting account credentials. */
     suspend fun startGuestSession(allowFallbackEmptyCookie: Boolean = false): AuthenticatedSession? {
-        val bootstrapGuest = prepareGuestCookie
-        if (bootstrapGuest == null && !allowFallbackEmptyCookie) return null
         val operationId = operationSequence.incrementAndGet()
-        currentCoroutineContext().ensureActive()
+        val storedGuest = storageMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentOperation(operationId)) return null
+            runCatching { guestStore?.readCookie() }.getOrNull()?.takeUnless { it.isEmpty }
+        }
+        val bootstrapGuest = prepareGuestCookie
+        if (bootstrapGuest == null && storedGuest == null && !allowFallbackEmptyCookie) return null
+        val seedCookie = storedGuest ?: SessionCookie.EMPTY
         val guestCookie = if (bootstrapGuest != null) {
             try {
-                bootstrapGuest()
+                bootstrapGuest(seedCookie)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: ApiException) {
-                if (!allowFallbackEmptyCookie) throw exception
-                SessionCookie.EMPTY
+                if (storedGuest != null) {
+                    storedGuest
+                } else {
+                    if (!allowFallbackEmptyCookie) throw exception
+                    SessionCookie.EMPTY
+                }
             }
         } else {
-            SessionCookie.EMPTY
+            seedCookie
         }
         return storageMutex.withLock {
             currentCoroutineContext().ensureActive()
             if (!isCurrentOperation(operationId)) return@withLock null
-            activeCookieHeader = guestCookie.toRequestHeader().takeIf { it.isNotBlank() }
-            AuthenticatedSession(guestCookie, GUEST_USER, isGuest = true)
+            if (!guestCookie.isEmpty) {
+                runCatching { guestStore?.writeCookie(guestCookie) }
+            }
+            val guestSession = AuthenticatedSession(guestCookie, GUEST_USER, isGuest = true)
+            currentCommittedSession = guestSession
+            currentSessionOriginHeader = guestCookie.toRequestHeader().takeIf { it.isNotBlank() }
+            activeCookieHeader = currentSessionOriginHeader
+            guestSession
         }
     }
 
@@ -96,9 +114,34 @@ class SessionRepository(
                 latestSignOutId = maxOf(latestSignOutId, operationId)
                 if (latestCommittedSignInId <= operationId) {
                     activeCookieHeader = null
+                    currentCommittedSession = null
+                    currentSessionOriginHeader = null
                     store.clearCookie()
                 }
             }
+        }
+    }
+
+    /** Persists rotated response Set-Cookie values back to the matching active guest or account store. */
+    suspend fun updateRotatedCookies(originHeader: String, updates: Map<String, String?>) {
+        if (updates.isEmpty() || originHeader.isBlank()) return
+        storageMutex.withLock {
+            val committed = currentCommittedSession ?: return@withLock
+            if (currentSessionOriginHeader != originHeader) return@withLock
+            var next = committed.cookie
+            updates.forEach { (name, value) ->
+                next = runCatching {
+                    if (value == null) next.withoutValue(name) else next.withValue(name, value)
+                }.getOrElse { next }
+            }
+            val nextHeader = next.toRequestHeader()
+            if (nextHeader == committed.cookie.toRequestHeader()) return@withLock
+            val targetStore = if (committed.isGuest) guestStore else store
+            if (targetStore != null && !next.isEmpty) {
+                runCatching { targetStore.writeCookie(next) }
+            }
+            currentCommittedSession = AuthenticatedSession(next, committed.user, committed.isGuest)
+            activeCookieHeader = nextHeader.takeIf { it.isNotBlank() }
         }
     }
 
@@ -118,7 +161,9 @@ class SessionRepository(
             if (isSignIn) {
                 latestCommittedSignInId = maxOf(latestCommittedSignInId, operationId)
             }
-            activeCookieHeader = session.cookie.toRequestHeader()
+            currentCommittedSession = session
+            currentSessionOriginHeader = session.cookie.toRequestHeader().takeIf { it.isNotBlank() }
+            activeCookieHeader = currentSessionOriginHeader
             true
         }
     }

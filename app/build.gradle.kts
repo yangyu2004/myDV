@@ -17,11 +17,11 @@ val appVersionCodeProvider = providers.gradleProperty("mydv.versionCode")
         }
         parsed
     }
-    .orElse(248)
+    .orElse(249)
 
 val appVersionNameProvider = providers.gradleProperty("mydv.versionName")
     .orElse(providers.environmentVariable("MYDV_VERSION_NAME"))
-    .orElse("2.4.8")
+    .orElse("2.4.9")
 
 val releaseKeystorePath = providers.gradleProperty("mydv.keystore.file")
     .orElse(providers.environmentVariable("MYDV_KEYSTORE_FILE"))

@@ -136,7 +136,7 @@ class DouyinApiClient(
         ), cookie)
     }
 
-    suspend fun fetchRecommendations(cookie: SessionCookie, refreshIndex: Long = 0, count: Int = 20): JsonObject {
+    suspend fun fetchRecommendations(cookie: SessionCookie, refreshIndex: Long = DEFAULT_RECOMMENDATION_REFRESH_INDEX, count: Int = 20): JsonObject {
         validatePage(refreshIndex, count)
         return get("/aweme/v1/web/tab/feed/", linkedMapOf(
             "tag_id" to "", "share_aweme_id" to "", "live_insert_type" to "", "count" to count.toString(),
@@ -203,8 +203,9 @@ class DouyinApiClient(
         require(cursor >= 0 && count in 1..100) { "Invalid pagination" }
     }
 
-    private companion object {
-        val SAFE_VIDEO_ID = Regex("[A-Za-z0-9_-]{1,128}")
-        val SAFE_USER_ID = Regex("[A-Za-z0-9_-]{1,256}")
+    companion object {
+        const val DEFAULT_RECOMMENDATION_REFRESH_INDEX = 1L
+        private val SAFE_VIDEO_ID = Regex("[A-Za-z0-9_-]{1,128}")
+        private val SAFE_USER_ID = Regex("[A-Za-z0-9_-]{1,256}")
     }
 }

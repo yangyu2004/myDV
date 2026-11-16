@@ -67,9 +67,9 @@ class BrowserViewModelRecommendationDedupTest {
                             val refreshIndex = url.queryParameter("refresh_index").orEmpty()
                             feedRefreshIndices += refreshIndex
                             val ids = when (refreshIndex) {
-                                "0" -> listOf("rec-1", "rec-2", "rec-3", "rec-4", "rec-5", "rec-6", "rec-7", "rec-8")
-                                "3" -> listOf("rec-1", "rec-2", "rec-10", "rec-11", "rec-12", "rec-13", "rec-14", "rec-15", "rec-16", "rec-17")
-                                "6" -> listOf("rec-1", "rec-10", "rec-20", "rec-21", "rec-22", "rec-23", "rec-24", "rec-25", "rec-26", "rec-27")
+                                "1" -> listOf("rec-1", "rec-2", "rec-3", "rec-4", "rec-5", "rec-6", "rec-7", "rec-8")
+                                "4" -> listOf("rec-1", "rec-2", "rec-10", "rec-11", "rec-12", "rec-13", "rec-14", "rec-15", "rec-16", "rec-17")
+                                "7" -> listOf("rec-1", "rec-10", "rec-20", "rec-21", "rec-22", "rec-23", "rec-24", "rec-25", "rec-26", "rec-27")
                                 else -> listOf("rec-30", "rec-31", "rec-32", "rec-33", "rec-34", "rec-35", "rec-36", "rec-37")
                             }
                             MockResponse().setBody(
@@ -168,10 +168,10 @@ class BrowserViewModelRecommendationDedupTest {
                 listOf("rec-20", "rec-21", "rec-22", "rec-23", "rec-24", "rec-25", "rec-26", "rec-27"),
                 restartedState.videos.items.map { it.videoId },
             )
-            assertEquals(1, feedRefreshIndices.count { it == "0" })
-            val threeIdx = feedRefreshIndices.indexOf("3")
-            val sixIdx = feedRefreshIndices.indexOf("6")
-            assertTrue("Expected cold start progression 3 -> 6, got $feedRefreshIndices", threeIdx in 1 until sixIdx)
+            assertEquals(1, feedRefreshIndices.count { it == "1" })
+            val fourIdx = feedRefreshIndices.indexOf("4")
+            val sevenIdx = feedRefreshIndices.indexOf("7")
+            assertTrue("Expected cold start progression 4 -> 7, got $feedRefreshIndices", fourIdx in 1 until sevenIdx)
         } finally {
             withContext(main) { secondStore.clear() }
         }

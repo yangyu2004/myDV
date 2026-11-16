@@ -152,4 +152,41 @@ class RecommendationDeduplicationTest {
         assertTrue(store.read("acct-1").watchedIds.isEmpty())
         assertEquals(0L, store.read("acct-1").coldStartOffset)
     }
+
+    @Test
+    fun `baseStartCursor 1 starts clean recommendations at refresh_index 1 and falls back to 1 on empty`() = runBlocking {
+        val fetched = mutableListOf<Long>()
+        var nextOffset = -1L
+        val cleanPage = RecommendationDeduplicator.loadFilteredPage(
+            requestCursor = 0L,
+            excludedIds = emptySet(),
+            coldStartOffset = 6L,
+            baseStartCursor = RecommendationDeduplicator.DEFAULT_BASE_REFRESH_INDEX,
+            fetchPage = { cursor ->
+                fetched += cursor
+                Page(listOf(landscapeVideo("v1")), cursor + 1L, hasMore = true)
+            },
+            onColdStartOffsetResolved = { nextOffset = it },
+        )
+        assertEquals(listOf(1L), fetched)
+        assertEquals(0L, nextOffset)
+        assertEquals(2L, cleanPage.nextCursor)
+
+        fetched.clear()
+        val fallbackPage = RecommendationDeduplicator.loadFilteredPage(
+            requestCursor = 0L,
+            excludedIds = setOf("v1"),
+            coldStartOffset = 6L,
+            baseStartCursor = RecommendationDeduplicator.DEFAULT_BASE_REFRESH_INDEX,
+            fetchPage = { cursor ->
+                fetched += cursor
+                if (cursor == 7L) Page(emptyList(), 8L, hasMore = false)
+                else Page(listOf(landscapeVideo("v2")), 2L, hasMore = false)
+            },
+            onColdStartOffsetResolved = { nextOffset = it },
+        )
+        assertEquals(listOf(7L, 1L), fetched)
+        assertEquals(3L, nextOffset)
+        assertEquals(listOf("v2"), fallbackPage.items.map { it.videoId })
+    }
 }

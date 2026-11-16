@@ -8,7 +8,12 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.github.mytv.dv.auth.EncryptedSessionStore
+import com.github.mytv.dv.auth.PreferencesGuestSessionStore
 import com.github.mytv.dv.auth.SessionRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.github.mytv.dv.data.ApplicationServices
 import com.github.mytv.dv.domain.search.SearchHistoryRepository
 import com.github.mytv.dv.feature.browser.PreferencesInteractionStateStore
@@ -25,13 +30,23 @@ import java.util.concurrent.TimeUnit
 
 @androidx.media3.common.util.UnstableApi
 open class MyDvApplication : Application(), ImageLoaderFactory {
-    val services by lazy { createServices() }
-    val sessions by lazy {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val services: ApplicationServices by lazy {
+        createServices().also { created ->
+            created.setOnCookiesRotatedListener { origin, updates ->
+                applicationScope.launch {
+                    sessions.updateRotatedCookies(origin, updates)
+                }
+            }
+        }
+    }
+    val sessions: SessionRepository by lazy {
         SessionRepository(
             EncryptedSessionStore(this),
             prepareCookie = services.sessionBootstrap::prepareCookie,
-            fetchCurrentUser = services.videos::fetchCurrentUser,
             prepareGuestCookie = services.sessionBootstrap::prepareGuestCookie,
+            guestStore = PreferencesGuestSessionStore(this),
+            fetchCurrentUser = services.videos::fetchCurrentUser,
         )
     }
     private val _mediaCache = lazy { MediaCache(this, cookieProvider = { sessions.activeCookieHeader }) }
