@@ -45,11 +45,15 @@ class SettingsAndHistoryTest {
         } }
         compose.onNodeWithContentDescription("推荐流过滤竖屏视频")
             .performScrollTo().performClick()
+        compose.onNodeWithText("播放页相关设置").performScrollTo().assertExists()
+        compose.onNodeWithContentDescription("播放页右上角显示当前时间")
+            .performScrollTo().performClick()
         compose.onNodeWithText("暗色").performScrollTo().performClick()
         assertNull(playback)
         assertNull(appearance)
         compose.onNodeWithText("保存").performClick()
         assertTrue(playback!!.shouldHidePortraitVideos)
+        assertFalse(playback!!.showPlayerClock)
         assertEquals(ThemeMode.DARK, appearance!!.themeMode)
     }
 

@@ -36,7 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +68,7 @@ import com.github.mytv.dv.feature.common.TvCinemaTokens
 import com.github.mytv.dv.feature.common.TvUserAvatar
 import com.github.mytv.dv.feature.common.formatCount
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -134,6 +137,75 @@ internal fun formatDouyinPublishDateCalendar(
         "${month}月${day}日"
     } else {
         "${publishYear}年${month}月${day}日"
+    }
+}
+
+internal fun formatPlayerClockTime(nowEpochMillis: Long = System.currentTimeMillis()): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        formatPlayerClockTimeJavaTime(Instant.ofEpochMilli(nowEpochMillis))
+    } else {
+        formatPlayerClockTimeCalendar(nowEpochMillis)
+    }
+
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun formatPlayerClockTimeJavaTime(nowInstant: Instant = Instant.now()): String {
+    val shanghaiTime = nowInstant.atZone(ZoneId.of(SHANGHAI_ZONE_ID))
+    return String.format(Locale.US, "%02d:%02d", shanghaiTime.hour, shanghaiTime.minute)
+}
+
+internal fun formatPlayerClockTimeCalendar(nowEpochMillis: Long = System.currentTimeMillis()): String {
+    val calendar = Calendar.getInstance(TimeZone.getTimeZone(SHANGHAI_ZONE_ID), Locale.CHINA).apply {
+        timeInMillis = nowEpochMillis
+    }
+    return String.format(
+        Locale.US,
+        "%02d:%02d",
+        calendar.get(Calendar.HOUR_OF_DAY),
+        calendar.get(Calendar.MINUTE),
+    )
+}
+
+@Composable
+internal fun BoxScope.DouyinPlayerClockBadge(
+    visible: Boolean,
+    nowMillisProvider: () -> Long = System::currentTimeMillis,
+) {
+    var nowEpochMillis by remember { mutableLongStateOf(nowMillisProvider()) }
+
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        while (true) {
+            val current = nowMillisProvider()
+            nowEpochMillis = current
+            val delayMs = (60_000L - (current % 60_000L)).coerceIn(250L, 60_000L)
+            delay(delayMs)
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 200)),
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 24.dp, end = 28.dp)
+            .clearAndSetSemantics {},
+    ) {
+        val formattedTime = remember(nowEpochMillis) { formatPlayerClockTime(nowEpochMillis) }
+        Surface(
+            shape = CircleShape,
+            color = Color(0x6B070A10),
+            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+        ) {
+            Text(
+                text = formattedTime,
+                color = Color(0xEBFFFFFF),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
     }
 }
 

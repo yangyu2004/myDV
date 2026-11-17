@@ -159,7 +159,8 @@ fun PlaybackSettingsDialog(
                 DecoderStrategy.entries.forEach { strategy ->
                     TvFilterPill(
                         text = when (strategy) {
-                            DecoderStrategy.SMART -> "智能选择（推荐）"
+                            DecoderStrategy.H264_FIRST -> "H.264 硬解优先（推荐）"
+                            DecoderStrategy.SMART -> "智能选择（HEVC 优先）"
                             DecoderStrategy.HARDWARE_FIRST -> "硬解优先"
                             DecoderStrategy.SOFTWARE_FIRST -> "软解优先"
                             DecoderStrategy.FORCE_H264 -> "强制 H.264"
@@ -172,6 +173,8 @@ fun PlaybackSettingsDialog(
             }
             Text(
                 text = when (draft.decoderStrategy) {
+                    DecoderStrategy.H264_FIRST ->
+                        "优先调用最稳的 H.264 硬件解码（避免 HEVC 高规格卡顿）；仅当视频无 H.264 时自动兼容 HEVC"
                     DecoderStrategy.SMART ->
                         if (supportsHardwareHevc) {
                             "本机支持 HEVC 硬解：优先 HEVC 省流量，首帧超时 8 秒自动降级 H.264/软解"
@@ -205,6 +208,21 @@ fun PlaybackSettingsDialog(
                 label = "推荐流过滤竖屏视频",
                 checked = draft.shouldHidePortraitVideos,
                 onCheckedChange = { draft = draft.copy(shouldHidePortraitVideos = it) },
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+            SettingsGroupTitle("播放页相关设置")
+            SettingsSwitchRow(
+                label = "右上角显示当前时间",
+                description = "播放页右上角显示当前时间",
+                checked = draft.showPlayerClock,
+                onCheckedChange = { draft = draft.copy(showPlayerClock = it) },
+            )
+            Text(
+                text = "开启后播放页右上角常驻浅半透明时钟；关闭后进入纯沉浸无遮挡观影",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))

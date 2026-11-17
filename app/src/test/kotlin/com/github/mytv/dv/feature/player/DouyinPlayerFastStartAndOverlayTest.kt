@@ -138,4 +138,16 @@ class DouyinPlayerFastStartAndOverlayTest {
         assertEquals("1%7Cabc", merged.getValue("ttwid"))
         assertEquals("sid_123", merged.getValue("sid_tt"))
     }
+
+    @Test
+    fun playerClockTimeFormatsZeroPaddedHoursAndMinutesInAsiaShanghai() {
+        val baseDay = ZonedDateTime.now(shanghaiZone).withSecond(42).withNano(0)
+        val midnightWindow = baseDay.withHour(0).withMinute(5).toInstant()
+        val eveningWindow = baseDay.withHour(21).withMinute(9).toInstant()
+
+        assertEquals("00:05", formatPlayerClockTimeJavaTime(midnightWindow))
+        assertEquals("00:05", formatPlayerClockTimeCalendar(midnightWindow.toEpochMilli()))
+        assertEquals("21:09", formatPlayerClockTimeJavaTime(eveningWindow))
+        assertEquals("21:09", formatPlayerClockTimeCalendar(eveningWindow.toEpochMilli()))
+    }
 }

@@ -28,6 +28,7 @@ fun LivePlayerScreen(
     onOpenNavigation: (() -> Unit)? = null,
     isExternalOverlayOpen: Boolean = false,
     decoderStrategy: DecoderStrategy = DecoderStrategy.SMART,
+    showPlayerClock: Boolean = true,
 ) {
     val selector = remember { LiveStreamSelector() }
     val streamUrls = remember(room, quality) { selector.selectStreamUrls(room, quality) }
@@ -59,6 +60,9 @@ fun LivePlayerScreen(
                 }
             }
 
+            DouyinPlayerClockBadge(
+                visible = showPlayerClock && !overlayState.isDialogOrErrorOpen,
+            )
             DouyinCenterPlayTriangle(
                 visible = overlayState.isPaused && !overlayState.isDialogOrErrorOpen,
             )

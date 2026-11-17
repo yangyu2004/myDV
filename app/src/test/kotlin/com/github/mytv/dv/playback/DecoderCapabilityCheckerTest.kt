@@ -115,6 +115,16 @@ class DecoderCapabilityCheckerTest {
             ),
         )
         assertEquals(
+            listOf(hw, sw, c2Sw),
+            DecoderCapabilityChecker.selectOrderedDecoders(
+                defaultInfos = input,
+                strategy = DecoderStrategy.H264_FIRST,
+                useSoftwareFallback = false,
+                isSoftware = isSw,
+                isHardware = isHw,
+            ),
+        )
+        assertEquals(
             listOf(sw, c2Sw),
             DecoderCapabilityChecker.selectOrderedDecoders(
                 defaultInfos = input,

@@ -81,6 +81,8 @@ class PlaybackUrlSelector {
         val untaggedDefaultCandidates = legacyDefaultCandidates.filterNot { it.url in knownCodecUrls }
 
         val selected = when (strategy) {
+            DecoderStrategy.H264_FIRST ->
+                h264Candidates + untaggedDefaultCandidates + hevcCandidates
             DecoderStrategy.SMART,
             DecoderStrategy.HARDWARE_FIRST,
             -> {

@@ -7,6 +7,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.github.mytv.dv.BuildConfig
 import com.github.mytv.dv.auth.EncryptedSessionStore
 import com.github.mytv.dv.auth.PreferencesGuestSessionStore
 import com.github.mytv.dv.auth.SessionRepository
@@ -130,9 +131,12 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
         val diskBytes: Long,
     ) {
         internal companion object {
-            fun resolve(context: Context): ImageCacheBudget {
+            fun resolve(
+                context: Context,
+                diskOverrideMb: Int = BuildConfig.IMAGE_CACHE_OVERRIDE_MB,
+            ): ImageCacheBudget {
                 val tier = DeviceMemoryPolicy.resolveTier(context)
-                return when (tier) {
+                val base = when (tier) {
                     DeviceMemoryPolicy.MemoryTier.LOW -> ImageCacheBudget(
                         memoryPercent = LOW_MEMORY_PERCENT,
                         diskBytes = LOW_MEMORY_DISK_BYTES,
@@ -145,6 +149,11 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
                         memoryPercent = HIGH_MEMORY_PERCENT,
                         diskBytes = HIGH_MEMORY_DISK_BYTES,
                     )
+                }
+                return if (diskOverrideMb > 0) {
+                    base.copy(diskBytes = diskOverrideMb.toLong() * 1024L * 1024L)
+                } else {
+                    base
                 }
             }
 

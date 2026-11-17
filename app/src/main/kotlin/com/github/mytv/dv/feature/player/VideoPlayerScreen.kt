@@ -314,6 +314,9 @@ internal fun VideoPlayerScreen(
                 }
             }
 
+            DouyinPlayerClockBadge(
+                visible = settings.showPlayerClock && !overlayState.isDialogOrErrorOpen,
+            )
             DouyinCenterPlayTriangle(
                 visible = overlayState.isPaused && !overlayState.isDialogOrErrorOpen && !overlayState.isSeeking,
             )

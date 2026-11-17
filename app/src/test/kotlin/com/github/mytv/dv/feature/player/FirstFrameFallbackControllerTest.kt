@@ -165,5 +165,21 @@ class FirstFrameFallbackControllerTest {
         )
     }
 
+    @Test
+    fun h264FirstTimeoutFallsBackToSoftwareH264BeforeAnyOtherStream() {
+        val decision = FirstFrameFallbackController.decideFallback(
+            candidateUrls = listOf("https://cdn.example/h264-1.mp4", "https://cdn.example/hevc-1.mp4"),
+            candidateIndex = 0,
+            candidateCodecs = codecMap,
+            strategy = DecoderStrategy.H264_FIRST,
+            useSoftwareFallback = false,
+            hasAttemptedSoftwareFallback = false,
+            reason = FallbackFailureReason.FIRST_FRAME_TIMEOUT,
+        )
+        assertEquals(0, decision.nextCandidateIndex)
+        assertTrue(decision.activateSoftwareFallback)
+        assertTrue(decision.toastMessage.orEmpty().contains("软解"))
+    }
+
     private class FakeMediaCodecDecoderException : RuntimeException("codec init error")
 }

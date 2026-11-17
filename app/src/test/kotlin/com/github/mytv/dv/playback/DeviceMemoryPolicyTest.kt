@@ -234,6 +234,34 @@ class DeviceMemoryPolicyTest {
         assertEquals(DeviceMemoryPolicy.PreloadConfig.HIGH, DeviceMemoryPolicy.resolvePreloadConfig(stubContext))
     }
 
+    @Test
+    fun buildTimeMemoryAndImageCacheOverridesTakePrecedenceOverTierWhenPositive() {
+        DeviceMemoryPolicy.memorySnapshotReader = DeviceMemoryPolicy.MemorySnapshotReader {
+            DeviceMemoryPolicy.DeviceMemorySnapshot(
+                isLowRamDevice = true,
+                totalMemBytes = 2L * 1024L * 1024L * 1024L,
+                memoryClassMb = 128,
+            )
+        }
+        val stubContext = createDummyContext()
+        try {
+            DeviceMemoryPolicy.diskCacheOverrideMb = 768
+            DeviceMemoryPolicy.targetBufferOverrideMb = 24
+            assertEquals(768L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(stubContext))
+            assertEquals(24 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(stubContext))
+
+            val customImageBudget = com.github.mytv.dv.app.MyDvApplication.ImageCacheBudget.resolve(
+                context = stubContext,
+                diskOverrideMb = 160,
+            )
+            assertEquals(160L * 1024L * 1024L, customImageBudget.diskBytes)
+        } finally {
+            DeviceMemoryPolicy.resetReader()
+        }
+        assertEquals(256L * 1024L * 1024L, DeviceMemoryPolicy.resolveMediaCacheDiskBytes(stubContext))
+        assertEquals(10 * 1024 * 1024, DeviceMemoryPolicy.resolveTargetBufferBytes(stubContext))
+    }
+
     private fun createDummyContext(): Context {
         val unsafeClass = Class.forName("sun.misc.Unsafe")
         val field = unsafeClass.getDeclaredField("theUnsafe")

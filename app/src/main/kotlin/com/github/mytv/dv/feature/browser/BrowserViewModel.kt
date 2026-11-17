@@ -28,6 +28,7 @@ import com.github.mytv.dv.domain.search.SearchHistoryRepository
 import com.github.mytv.dv.domain.search.SearchHistoryStorageException
 import com.github.mytv.dv.feature.library.LibraryTab
 import com.github.mytv.dv.feature.library.message
+import com.github.mytv.dv.feature.settings.PlaybackSettings
 import com.github.mytv.dv.network.ApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,8 +89,8 @@ class BrowserViewModel(
     private var pageRestoration: BrowserPageRoute? = null
     private var nextPageEntryId = 1L
     private var shouldHidePortraitVideos = false
-    private var preferredQuality: VideoQuality = VideoQuality.AUTO
-    private var preferredDecoderStrategy: DecoderStrategy = DecoderStrategy.SMART
+    private var preferredQuality: VideoQuality = PlaybackSettings.DEFAULT_VIDEO_QUALITY
+    private var preferredDecoderStrategy: DecoderStrategy = PlaybackSettings.DEFAULT_DECODER_STRATEGY
     private var deviceSupportsHardwareHevc: Boolean = false
     private var autoFilteredRecommendationLoads = 0
     private var pendingAdjacentVideoAdvance = false

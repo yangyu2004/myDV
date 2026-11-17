@@ -222,6 +222,22 @@ class PlaybackUrlSelectorTest {
             ),
             forceHevc,
         )
+
+        val h264First = selector.selectPlaybackPlan(
+            item = dualItem,
+            quality = VideoQuality.P1080,
+            strategy = DecoderStrategy.H264_FIRST,
+            deviceSupportsHardwareHevc = true,
+        )
+        assertEquals(
+            listOf(
+                PlaybackCandidate("https://cdn.example/h264-1080.mp4", StreamCodec.H264),
+                PlaybackCandidate("https://cdn.example/h264-default.mp4", StreamCodec.H264),
+                PlaybackCandidate("https://cdn.example/hevc-1080.mp4", StreamCodec.HEVC),
+                PlaybackCandidate("https://cdn.example/hevc-default.mp4", StreamCodec.HEVC),
+            ),
+            h264First,
+        )
     }
 
     @Test
@@ -244,6 +260,10 @@ class PlaybackUrlSelectorTest {
         assertEquals(
             listOf(PlaybackCandidate("https://cdn.example/only-hevc.mp4", StreamCodec.HEVC)),
             selector.selectPlaybackPlan(hevcOnlyItem, VideoQuality.AUTO, DecoderStrategy.SMART, false),
+        )
+        assertEquals(
+            listOf(PlaybackCandidate("https://cdn.example/only-hevc.mp4", StreamCodec.HEVC)),
+            selector.selectPlaybackPlan(hevcOnlyItem, VideoQuality.AUTO, DecoderStrategy.H264_FIRST, true),
         )
     }
 }

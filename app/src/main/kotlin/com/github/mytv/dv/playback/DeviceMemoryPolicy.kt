@@ -3,6 +3,7 @@ package com.github.mytv.dv.playback
 import android.app.ActivityManager
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.github.mytv.dv.BuildConfig
 
 /**
  * Evaluates the runtime hardware and memory capacity of the Android host,
@@ -110,9 +111,19 @@ object DeviceMemoryPolicy {
     @VisibleForTesting
     internal var memorySnapshotReader: MemorySnapshotReader = defaultReader
 
+    @Volatile
+    @VisibleForTesting
+    internal var diskCacheOverrideMb: Int = BuildConfig.DISK_CACHE_OVERRIDE_MB
+
+    @Volatile
+    @VisibleForTesting
+    internal var targetBufferOverrideMb: Int = BuildConfig.TARGET_BUFFER_OVERRIDE_MB
+
     @VisibleForTesting
     internal fun resetReader() {
         memorySnapshotReader = defaultReader
+        diskCacheOverrideMb = BuildConfig.DISK_CACHE_OVERRIDE_MB
+        targetBufferOverrideMb = BuildConfig.TARGET_BUFFER_OVERRIDE_MB
     }
 
     /**
@@ -157,8 +168,13 @@ object DeviceMemoryPolicy {
     fun resolveMediaCacheDiskBytes(snapshot: DeviceMemorySnapshot): Long =
         resolveMediaCacheDiskBytes(resolveTier(snapshot))
 
-    fun resolveMediaCacheDiskBytes(context: Context): Long =
-        resolveMediaCacheDiskBytes(resolveTier(context))
+    fun resolveMediaCacheDiskBytes(context: Context): Long {
+        val overrideMb = diskCacheOverrideMb
+        if (overrideMb > 0) {
+            return overrideMb.toLong() * 1024L * 1024L
+        }
+        return resolveMediaCacheDiskBytes(resolveTier(context))
+    }
 
     /**
      * Resolves the player memory buffer limit in bytes for ExoPlayer LoadControl.
@@ -173,8 +189,13 @@ object DeviceMemoryPolicy {
     fun resolveTargetBufferBytes(snapshot: DeviceMemorySnapshot): Int =
         resolveTargetBufferBytes(resolveTier(snapshot))
 
-    fun resolveTargetBufferBytes(context: Context): Int =
-        resolveTargetBufferBytes(resolveTier(context))
+    fun resolveTargetBufferBytes(context: Context): Int {
+        val overrideMb = targetBufferOverrideMb
+        if (overrideMb > 0) {
+            return overrideMb * 1024 * 1024
+        }
+        return resolveTargetBufferBytes(resolveTier(context))
+    }
 
     /**
      * Resolves the playback buffer duration window (minBufferMs to maxBufferMs).

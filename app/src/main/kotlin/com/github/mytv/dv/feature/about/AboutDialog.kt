@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.github.mytv.dv.BuildConfig
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +70,7 @@ internal fun AboutDialog(
     }
 
     TvModalDialog(
-        title = "关于 myDV",
+        title = "关于 ${BuildConfig.APP_LABEL}",
         subtitle = "版本 $versionName ($versionCode)",
         maxWidth = 640.dp,
         onDismissRequest = onDismiss,

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import com.github.mytv.dv.BuildConfig
 import com.github.mytv.dv.domain.settings.BrowseMode
 import com.github.mytv.dv.playback.DecoderCapabilityChecker
 import androidx.activity.ComponentActivity
@@ -428,7 +429,7 @@ private fun WelcomeHeroContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "myDV",
+                                text = BuildConfig.APP_LABEL,
                                 style = MaterialTheme.typography.displaySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )

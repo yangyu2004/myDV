@@ -98,7 +98,7 @@ object DecoderCapabilityChecker {
                 val rest = defaultInfos.filterNot(isSoftware)
                 sw + rest
             }
-            strategy == DecoderStrategy.HARDWARE_FIRST -> {
+            strategy == DecoderStrategy.HARDWARE_FIRST || strategy == DecoderStrategy.H264_FIRST -> {
                 val hw = defaultInfos.filter { isHardware(it) && !isSoftware(it) }
                 val rest = defaultInfos.filterNot { isHardware(it) && !isSoftware(it) }
                 hw + rest
@@ -112,7 +112,12 @@ object DecoderCapabilityChecker {
         strategy: DecoderStrategy,
         useSoftwareFallback: Boolean,
     ): MediaCodecSelector {
-        if (!useSoftwareFallback && strategy != DecoderStrategy.SOFTWARE_FIRST && strategy != DecoderStrategy.HARDWARE_FIRST) {
+        if (
+            !useSoftwareFallback &&
+            strategy != DecoderStrategy.SOFTWARE_FIRST &&
+            strategy != DecoderStrategy.HARDWARE_FIRST &&
+            strategy != DecoderStrategy.H264_FIRST
+        ) {
             return MediaCodecSelector.DEFAULT
         }
         return MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->

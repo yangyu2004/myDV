@@ -59,11 +59,18 @@ class SettingsAndStorageResilienceTest {
                 "playbackSpeed" to 42f,
                 "decoderStrategy" to "BROKEN_DECODER",
                 "browseMode" to "UNKNOWN_BROWSE_MODE",
+                "showPlayerClock" to "bad-bool",
                 "theme" to "BROKEN_THEME",
                 "dynamicColor" to "bad-bool",
             ),
         )
         assertEquals(BrowseMode.DIRECT_FEED, PlaybackSettings().browseMode)
+        assertEquals(DecoderStrategy.H264_FIRST, PlaybackSettings().decoderStrategy)
+        assertEquals(
+            DecoderStrategy.SMART,
+            PlaybackSettings.resolveEnumDefault("invalid", DecoderStrategy.entries, DecoderStrategy.SMART),
+        )
+        assertTrue(PlaybackSettings().showPlayerClock)
         assertEquals(PlaybackSettings(), PlaybackSettingsStore { corruptedPrefs }.read())
         assertEquals(AppearanceSettings(), AppearanceSettingsStore { corruptedPrefs }.read())
 
@@ -76,6 +83,7 @@ class SettingsAndStorageResilienceTest {
             shouldHidePortraitVideos = true,
             decoderStrategy = DecoderStrategy.SOFTWARE_FIRST,
             browseMode = BrowseMode.GRID_LIST,
+            showPlayerClock = false,
             danmaku = DanmakuSettings(
                 isEnabled = false,
                 opacity = 0.75f,

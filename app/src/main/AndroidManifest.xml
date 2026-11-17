@@ -5,14 +5,14 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application
         android:name=".app.MyDvApplication"
-        android:label="myDV 2.4"
+        android:label="${appLabel}"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false"
         android:icon="@mipmap/app_icon"
-        android:roundIcon="@mipmap/app_icon"
+        android:roundIcon="@mipmap/app_icon_round"
         android:banner="@drawable/tv_banner"
         android:supportsRtl="true">
         <activity

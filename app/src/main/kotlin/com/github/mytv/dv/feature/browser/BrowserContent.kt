@@ -384,6 +384,7 @@ private fun AccountBrowserContent(
                 onOpenNavigation = { isNavigationVisible = true },
                 isExternalOverlayOpen = isNavigationVisible || isExternalDialogVisible || state.isDetailVisible,
                 decoderStrategy = settings.decoderStrategy,
+                showPlayerClock = settings.showPlayerClock,
             )
             state.playingVideoId != null -> VideoPlayerScreen(
                 state.videos.items,

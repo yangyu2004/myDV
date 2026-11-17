@@ -2,6 +2,7 @@ package com.github.mytv.dv.domain.playback
 
 /** User-selectable video decoding and stream codec preference. */
 enum class DecoderStrategy {
+    H264_FIRST,
     SMART,
     HARDWARE_FIRST,
     SOFTWARE_FIRST,
