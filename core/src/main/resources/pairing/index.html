@@ -1,13 +1,31 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>myDV 登录配对</title>
 <style>
-body{font:16px system-ui,sans-serif;margin:0;background:#11131a;color:#eee;line-height:1.6}main{max-width:440px;margin:12vh auto;padding:24px}button,textarea{font:inherit;border-radius:8px;padding:12px;box-sizing:border-box}button{background:#c8b7ff;color:#201846;border:0;cursor:pointer}button:disabled{opacity:.5}dialog{max-width:440px;width:85%;background:#20232e;color:#eee;border:1px solid #555;border-radius:12px}dialog::backdrop{background:#0009}textarea{display:block;width:100%;min-height:160px;margin:16px 0;background:#11131a;color:#eee;border:1px solid #777}form footer{display:flex;gap:12px}#status,#error{white-space:pre-wrap}#error{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:#3b1d24;border:1px solid #a94452;color:#ffb4be;font-size:14px}#error:empty{display:none}
+:root{color-scheme:dark;accent-color:#c8b7ff}
+body{font:16px system-ui,sans-serif;margin:0;min-height:100vh;min-height:100dvh;background:#11131a;color:#eee;line-height:1.6}
+h1,h2{text-wrap:balance}
+p{text-wrap:pretty}
+main{max-width:440px;margin:12dvh auto;padding:24px}
+button,textarea{font:inherit;border-radius:8px;padding:12px;box-sizing:border-box}
+button{min-height:44px;background:#c8b7ff;color:#201846;border:0;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+:where(button,textarea):focus-visible{outline:2px solid #c8b7ff;outline-offset:2px}
+dialog{max-width:440px;width:85%;background:#20232e;color:#eee;border:1px solid #555;border-radius:12px}
+dialog:modal{overscroll-behavior:contain}
+dialog::backdrop{background:rgb(0 0 0 / .6);overflow:hidden;overscroll-behavior:contain}
+textarea{display:block;width:100%;min-height:160px;margin:16px 0;background:#11131a;color:#eee;border:1px solid #777}
+form footer{display:flex;gap:12px}
+#status,#error{white-space:pre-wrap}
+#error{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:#3b1d24;border:1px solid #a94452;color:#ffb4be;font-size:14px}
+#error:empty{display:none}
 </style>
-<main><h1>myDV 登录配对</h1><p>将你在抖音网页版取得的 Cookie 发送到电视。</p><p>仅在可信局域网内使用。此次局域网传输未加密；电视验证后加密保存。</p><button id="open">输入登录 Cookie</button><p id="status" role="status"></p></main>
-<dialog id="dialog"><form id="form"><h2>输入 Cookie</h2><label for="cookie">抖音网页版 Cookie</label><textarea id="cookie" maxlength="65536" autocomplete="off" spellcheck="false" required></textarea><p id="error" role="alert"></p><footer><button id="send" type="submit">发送到电视</button><button id="cancel" type="button">取消</button></footer></form></dialog>
+<main><h1>myDV 登录配对</h1><p>将你在抖音网页版取得的 Cookie 发送到电视。</p><p>仅在可信局域网内使用。此次局域网传输未加密；电视验证后加密保存。</p><button id="open" type="button">输入登录 Cookie</button><p id="status" role="status"></p></main>
+<dialog id="dialog" aria-labelledby="dialog-title"><form id="form"><h2 id="dialog-title">输入 Cookie</h2><label for="cookie">抖音网页版 Cookie</label><textarea id="cookie" maxlength="65536" autocomplete="off" spellcheck="false" autofocus required></textarea><p id="error" role="alert"></p><footer><button id="send" type="submit">发送到电视</button><button id="cancel" type="button">取消</button></footer></form></dialog>
 <script>
 'use strict';
 const STORAGE_KEY='mydv_pairing_token',TOKEN_PATTERN=/^[0-9a-f]{64}$/;
@@ -17,8 +35,9 @@ if(TOKEN_PATTERN.test(hashToken)){token=hashToken;try{sessionStorage.setItem(STO
 history.replaceState(null,'',location.pathname+(location.search||''));
 if(!TOKEN_PATTERN.test(token)){openButton.disabled=true;status.textContent='请从电视上的二维码重新打开此页面。'}
 function messageForStatus(code){if(code===400)return'发送未成功：Cookie 格式无效，请确认已复制完整的抖音网页版 Cookie（含 name=value 项，且不包含换行或非 ASCII 字符）。';if(code===403)return'发送未成功：配对凭证无效或已过期，请重新扫描电视上的二维码打开此页面。';if(code===409)return'发送未成功：此次配对已提交过 Cookie，请在电视上查看验证结果，请勿重复提交。';if(code===413)return'发送未成功：Cookie 内容过长，请检查粘贴内容是否正确。';return'发送未成功。请检查电视配对窗口是否仍打开；若电视已收到，请勿重复提交。';}
-openButton.onclick=()=>{cookie.value='';error.textContent='';dialog.showModal();cookie.focus();};
-cancel.onclick=()=>{cookie.value='';error.textContent='';dialog.close();};
+openButton.addEventListener('click',()=>{cookie.value='';error.textContent='';dialog.showModal();});
+cancel.addEventListener('click',()=>{cookie.value='';error.textContent='';dialog.close();});
+dialog.addEventListener('close',()=>{dialog.returnValue='';});
 dialog.addEventListener('cancel',e=>{if(send.disabled)e.preventDefault();else{cookie.value='';error.textContent='';}});
-form.addEventListener('submit',async event=>{event.preventDefault();const raw=cookie.value.trim();if(!raw){error.textContent='请先粘贴抖音网页版 Cookie。';return;}error.textContent='';send.disabled=true;cancel.disabled=true;send.textContent='正在发送…';const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);let failureMessage=messageForStatus(0);try{const response=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,cookie:raw}),signal:controller.signal,credentials:'omit'});if(!response.ok){failureMessage=messageForStatus(response.status);throw new Error('http');}const result=await response.json();if(!result||!result.success)throw new Error('rejected');try{sessionStorage.removeItem(STORAGE_KEY);}catch{}fetch('/api/acknowledge',{method:'POST',headers:{'X-Pairing-Token':token},credentials:'omit',keepalive:true}).catch(()=>{});cookie.value='';error.textContent='';dialog.close();openButton.disabled=true;status.textContent='电视已收到登录信息，请在电视上查看验证结果。此配对已结束。';}catch(err){if(err&&err.name==='AbortError')failureMessage='发送未成功：连接电视超时，请确认手机与电视处于同一局域网且电视配对窗口仍打开。';error.textContent=failureMessage;status.textContent=failureMessage;}finally{clearTimeout(timer);send.textContent='发送到电视';send.disabled=false;cancel.disabled=false;}});
+form.addEventListener('submit',async event=>{event.preventDefault();const raw=cookie.value.trim();if(!raw){error.textContent='请先粘贴抖音网页版 Cookie。';return;}error.textContent='';send.disabled=true;cancel.disabled=true;send.textContent='正在发送…';let timer=null,signal;if(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'){signal=AbortSignal.timeout(10000);}else{const controller=new AbortController();timer=setTimeout(()=>controller.abort(),10000);signal=controller.signal;}let failureMessage=messageForStatus(0);try{const response=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,cookie:raw}),signal,credentials:'omit'});if(!response.ok){failureMessage=messageForStatus(response.status);throw new Error('http');}const result=await response.json();if(!result||!result.success)throw new Error('rejected');try{sessionStorage.removeItem(STORAGE_KEY);}catch{}fetch('/api/acknowledge',{method:'POST',headers:{'X-Pairing-Token':token},credentials:'omit',keepalive:true}).catch(()=>{});cookie.value='';error.textContent='';dialog.close();openButton.disabled=true;status.textContent='电视已收到登录信息，请在电视上查看验证结果。此配对已结束。';}catch(err){if(err&&(err.name==='TimeoutError'||err.name==='AbortError'))failureMessage='发送未成功：连接电视超时，请确认手机与电视处于同一局域网且电视配对窗口仍打开。';error.textContent=failureMessage;status.textContent=failureMessage;}finally{if(timer!==null)clearTimeout(timer);send.textContent='发送到电视';send.disabled=false;cancel.disabled=false;}});
 </script></html>
