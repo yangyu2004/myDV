@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,7 +96,7 @@ class MainActivity : ComponentActivity() {
                         application.services.videos,
                         application.searchHistory,
                         extras.createSavedStateHandle(),
-                        onSignOutCleanup = { application.mediaCache.clear() },
+                        onSignOutCleanup = { application.clearUserFootprints() },
                         interactionStore = application.interactionState,
                         enableWriteInteractions = false,
                         recommendationHistory = application.recommendationHistory,
@@ -143,6 +144,8 @@ class MainActivity : ComponentActivity() {
             var settings by remember { mutableStateOf(settingsStore.read()) }
             var appearance by remember { mutableStateOf(appearanceStore.read()) }
             var shouldOpenNavigationDrawer by remember { mutableStateOf(false) }
+            var hasDanmakuError by remember(state.playingVideoId) { mutableStateOf(false) }
+            var danmakuRetryTrigger by remember(state.playingVideoId) { mutableIntStateOf(0) }
             LaunchedEffect(settings.shouldHidePortraitVideos) { model.setHidePortraitVideos(settings.shouldHidePortraitVideos) }
             LaunchedEffect(settings.quality, settings.decoderStrategy) {
                 model.setPreferredQuality(settings.quality)
@@ -242,6 +245,8 @@ class MainActivity : ComponentActivity() {
                             onStartPairing = { pairing.start { model.signIn(it.toRequestHeader()) } },
                             onOpenWebQr = { isWebQrVisible = true },
                             onRetrySavedSession = model::restoreSession,
+                            externalDanmakuRetryTrigger = danmakuRetryTrigger,
+                            onDanmakuErrorChanged = { hasDanmakuError = it },
                         )
                     }
                     if (isAboutVisible) AboutDialog(
@@ -301,6 +306,8 @@ class MainActivity : ComponentActivity() {
                             currentUserId = state.currentUser?.userId,
                             onOpenNavigation = { shouldOpenNavigationDrawer = true },
                             onSettings = { isSettingsVisible = true },
+                            hasDanmakuError = hasDanmakuError,
+                            onRetryDanmaku = { danmakuRetryTrigger++ },
                         )
                     }
                     if (isSearchVisible) SearchDialog(

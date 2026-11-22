@@ -41,7 +41,7 @@ import com.github.mytv.dv.feature.common.TvCinemaTokens
  */
 @Composable
 internal fun BoxScope.PlaybackSeekHud(
-    state: SeekPreviewState,
+    stateProvider: () -> SeekPreviewState,
     visible: Boolean,
 ) {
     AnimatedVisibility(
@@ -53,6 +53,7 @@ internal fun BoxScope.PlaybackSeekHud(
             .fillMaxWidth()
             .clearAndSetSemantics {},
     ) {
+        val state = stateProvider()
         val duration = state.durationMillis
         val hasDuration = duration > 0L
         val targetFraction = if (hasDuration) {

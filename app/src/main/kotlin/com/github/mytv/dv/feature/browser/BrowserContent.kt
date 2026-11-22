@@ -92,6 +92,8 @@ internal fun BrowserContent(
     onStartPairing: (() -> Unit)? = null,
     onOpenWebQr: (() -> Unit)? = null,
     onRetrySavedSession: (() -> Unit)? = null,
+    externalDanmakuRetryTrigger: Int = 0,
+    onDanmakuErrorChanged: (Boolean) -> Unit = {},
 ) {
     key(state.currentUser?.userId, state.navigationSessionId) {
         AccountBrowserContent(
@@ -111,6 +113,8 @@ internal fun BrowserContent(
             onStartPairing = onStartPairing,
             onOpenWebQr = onOpenWebQr,
             onRetrySavedSession = onRetrySavedSession,
+            externalDanmakuRetryTrigger = externalDanmakuRetryTrigger,
+            onDanmakuErrorChanged = onDanmakuErrorChanged,
         )
     }
 }
@@ -134,6 +138,8 @@ private fun AccountBrowserContent(
     onStartPairing: (() -> Unit)?,
     onOpenWebQr: (() -> Unit)?,
     onRetrySavedSession: (() -> Unit)?,
+    externalDanmakuRetryTrigger: Int,
+    onDanmakuErrorChanged: (Boolean) -> Unit,
 ) {
     var isNavigationVisible by rememberSaveable { mutableStateOf(false) }
     val navigationButton = remember { FocusRequester() }
@@ -419,6 +425,8 @@ private fun AccountBrowserContent(
                 onDismissInteractionError = model::dismissInteractionError,
                 allowBackClose = !isImmersiveRecommendedRoot,
                 onExitApp = onExit,
+                externalDanmakuRetryTrigger = externalDanmakuRetryTrigger,
+                onDanmakuErrorChanged = onDanmakuErrorChanged,
             )
             isImmersiveRecommendedRoot -> ImmersiveFeedStatusView(
                 state = state,
@@ -520,6 +528,10 @@ private fun AccountBrowserContent(
     }
 
     if (state.restorationError != null) {
+        val restorationRetryFocus = remember { FocusRequester() }
+        LaunchedEffect(state.restorationError) {
+            withFrameNanos { runCatching { restorationRetryFocus.requestFocus() } }
+        }
         TvModalDialog(
             title = "页面恢复",
             onDismissRequest = model::dismissPageRestoration,
@@ -528,6 +540,7 @@ private fun AccountBrowserContent(
                     text = "重试",
                     isPrimary = true,
                     onClick = model::retryPageRestoration,
+                    modifier = Modifier.focusRequester(restorationRetryFocus),
                 )
             },
             dismissButton = {

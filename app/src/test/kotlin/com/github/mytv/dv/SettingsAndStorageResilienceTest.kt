@@ -303,17 +303,22 @@ class SettingsAndStorageResilienceTest {
         val prefs = MapSharedPreferences()
         val guestStore = PreferencesGuestSessionStore { prefs }
         val polluted = SessionCookie.parse(
-            "sessionid=secret-user; sid_tt=secret-sid; ttwid=guest-ttwid; s_v_web_id=verify_123; msToken=ms-abc",
+            "sessionid=secret-user; SESSIONID=secret-upper; sid_tt=secret-sid; sid_ucp_v1=secret-ucp; ssid_ucp_sso=secret-sso; d_ticket=secret-ticket; ttwid=guest-ttwid; s_v_web_id=verify_123; msToken=ms-abc; UIFID=uif-1",
         ).withWebId("77665544")
 
         guestStore.writeCookie(polluted)
         val restored = guestStore.readCookie()
         assertNotNull(restored)
         assertNull(restored!!.getValue("sessionid"))
+        assertNull(restored.getValue("SESSIONID"))
         assertNull(restored.getValue("sid_tt"))
+        assertNull(restored.getValue("sid_ucp_v1"))
+        assertNull(restored.getValue("ssid_ucp_sso"))
+        assertNull(restored.getValue("d_ticket"))
         assertEquals("guest-ttwid", restored.getValue("ttwid"))
         assertEquals("verify_123", restored.getValue("s_v_web_id"))
         assertEquals("ms-abc", restored.getValue("msToken"))
+        assertEquals("uif-1", restored.getValue("UIFID"))
         assertEquals("77665544", restored.webId)
 
         guestStore.clearCookie()

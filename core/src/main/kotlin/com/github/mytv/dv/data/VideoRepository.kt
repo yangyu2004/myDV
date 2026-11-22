@@ -104,52 +104,48 @@ class VideoRepository(
 
             val results = if (waveSize == 1) {
                 listOf(
-                    runCatching {
-                        decoder.decodeRecommendations(
-                            api.fetchRecommendations(cookie, currentRefreshIndex),
-                            currentRefreshIndex,
-                        )
-                    },
+                    fetchRecommendationBatchResult(cookie, currentRefreshIndex),
                 )
             } else {
                 coroutineScope {
                     (0 until waveSize).map { offset ->
                         val batchCursor = currentRefreshIndex + offset
                         async {
-                            runCatching {
-                                decoder.decodeRecommendations(
-                                    api.fetchRecommendations(cookie, batchCursor),
-                                    batchCursor,
-                                )
-                            }
+                            fetchRecommendationBatchResult(cookie, batchCursor)
                         }
                     }.awaitAll()
                 }
             }
 
+            var firstTransientFailure: Throwable? = null
+            var waveSucceeded = false
             for (result in results) {
                 val exception = result.exceptionOrNull()
                 if (exception != null) {
                     if (exception is CancellationException) throw exception
-                    if (
-                        aggregated.isNotEmpty() &&
-                        exception !is ApiException.LoginRequired &&
-                        exception !is ApiException.VerificationRequired
-                    ) {
-                        stoppedOnTransientFailure = true
-                        break
+                    if (exception is ApiException.LoginRequired || exception is ApiException.VerificationRequired) {
+                        throw exception
                     }
-                    if (exception is ApiException) throw exception
-                    throw ApiException.InvalidResponse()
+                    if (firstTransientFailure == null) {
+                        firstTransientFailure = exception
+                    }
+                    continue
                 }
                 val page = result.getOrThrow()
+                waveSucceeded = true
                 for (item in page.items) {
                     if (seenIds.add(item.videoId)) aggregated.add(item)
                 }
-                currentRefreshIndex = page.nextCursor
-                hasMore = page.hasMore
+                currentRefreshIndex = maxOf(currentRefreshIndex, page.nextCursor)
+                hasMore = hasMore && page.hasMore
                 batches++
-                if (!hasMore) break
+            }
+            if (firstTransientFailure != null) {
+                if (!waveSucceeded && aggregated.isEmpty()) {
+                    if (firstTransientFailure is ApiException) throw firstTransientFailure
+                    throw ApiException.InvalidResponse()
+                }
+                stoppedOnTransientFailure = true
             }
         }
         Page(aggregated, currentRefreshIndex, hasMore)
@@ -184,6 +180,27 @@ class VideoRepository(
 
     suspend fun fetchFollowedLiveRooms(cookie: SessionCookie): List<LiveRoom> = guardParameters {
         decoder.decodeLiveRooms(api.fetchFollowedLiveRooms(cookie))
+    }
+
+    private suspend fun fetchRecommendationBatchResult(
+        cookie: SessionCookie,
+        batchCursor: Long,
+    ): Result<Page<VideoItem>> = try {
+        Result.success(
+            decoder.decodeRecommendations(
+                api.fetchRecommendations(cookie, batchCursor),
+                batchCursor,
+            ),
+        )
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: ApiException.LoginRequired) {
+        // Fail fast so sibling parallel batches cancel immediately instead of waiting on slow timeouts.
+        throw exception
+    } catch (exception: ApiException.VerificationRequired) {
+        throw exception
+    } catch (throwable: Throwable) {
+        Result.failure(throwable)
     }
 
     private inline fun <T> guardParameters(block: () -> T): T =

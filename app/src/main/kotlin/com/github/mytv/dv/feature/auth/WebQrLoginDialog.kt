@@ -13,8 +13,10 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.github.mytv.dv.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -149,6 +151,9 @@ fun WebQrLoginDialog(
             runCatching {
                 view.stopLoading()
                 view.loadUrl("about:blank")
+                view.clearCache(true)
+                view.clearHistory()
+                view.clearFormData()
                 view.removeAllViews()
                 view.destroy()
             }
@@ -191,7 +196,7 @@ fun WebQrLoginDialog(
             val parsed = extractAuthenticatedDouyinCookie(mainCookies, ssoCookies)
             if (parsed != null) {
                 hasSubmitted = true
-                runCatching { manager.flush() }
+                clearDouyinWebViewSessionData()
                 currentOnCookie(parsed)
                 currentOnDismiss()
                 return@LaunchedEffect
@@ -203,6 +208,7 @@ fun WebQrLoginDialog(
     DisposableEffect(Unit) {
         onDispose {
             releaseActiveWebView()
+            clearDouyinWebViewSessionData()
         }
     }
 
@@ -436,6 +442,9 @@ fun WebQrLoginDialog(
                                 runCatching {
                                     webView.stopLoading()
                                     webView.loadUrl("about:blank")
+                                    webView.clearCache(true)
+                                    webView.clearHistory()
+                                    webView.clearFormData()
                                     webView.removeAllViews()
                                     webView.destroy()
                                 }
@@ -499,7 +508,12 @@ private fun createConfiguredDouyinSsoWebView(
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            allowFileAccess = false
+            allowContentAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
+            setGeolocationEnabled(false)
             useWideViewPort = true
             loadWithOverviewMode = true
             mediaPlaybackRequiresUserGesture = true
@@ -511,11 +525,11 @@ private fun createConfiguredDouyinSsoWebView(
         }
         webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                if (consoleMessage != null) {
+                if (BuildConfig.DEBUG && consoleMessage != null) {
                     val level = consoleMessage.messageLevel()
                     val raw = consoleMessage.message().orEmpty()
                     val sanitized = sanitizeJsLogMessage(raw)
-                    val source = consoleMessage.sourceId().orEmpty()
+                    val source = sanitizeJsLogSourceUrl(consoleMessage.sourceId().orEmpty())
                     val line = consoleMessage.lineNumber()
                     val logLine = "[WebView Console] $sanitized ($source:$line)"
                     when (level) {
@@ -528,20 +542,39 @@ private fun createConfiguredDouyinSsoWebView(
             }
         }
         webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): Boolean {
+                val targetUrl = request?.url?.toString()
+                return !isAllowedDouyinSsoNavigationUrl(targetUrl)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                return !isAllowedDouyinSsoNavigationUrl(url)
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                injectGlobalThisShim(view)
+                if (isAllowedDouyinSsoNavigationUrl(url)) {
+                    injectGlobalThisShim(view)
+                }
                 onPageStarted()
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
-                injectGlobalThisShim(view)
+                if (isAllowedDouyinSsoNavigationUrl(url)) {
+                    injectGlobalThisShim(view)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                injectGlobalThisShim(view)
+                if (isAllowedDouyinSsoNavigationUrl(url)) {
+                    injectGlobalThisShim(view)
+                }
                 onPageFinished()
             }
 
@@ -551,7 +584,7 @@ private fun createConfiguredDouyinSsoWebView(
                 error: WebResourceError?,
             ) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true) {
+                if (request?.isForMainFrame == true && isAllowedDouyinSsoNavigationUrl(request.url?.toString())) {
                     onMainFrameError()
                 }
             }
@@ -562,12 +595,65 @@ private fun createConfiguredDouyinSsoWebView(
                 errorResponse: WebResourceResponse?,
             ) {
                 super.onReceivedHttpError(view, request, errorResponse)
-                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                if (
+                    request?.isForMainFrame == true &&
+                    isAllowedDouyinSsoNavigationUrl(request.url?.toString()) &&
+                    (errorResponse?.statusCode ?: 0) >= 400
+                ) {
                     onMainFrameError()
                 }
             }
         }
     }
+}
+
+internal fun clearDouyinWebViewSessionData() {
+    runCatching {
+        val manager = CookieManager.getInstance()
+        manager.removeAllCookies {
+            runCatching { manager.flush() }
+        }
+        manager.removeSessionCookies(null)
+        manager.flush()
+    }
+    runCatching {
+        WebStorage.getInstance().deleteAllData()
+    }
+}
+
+private val ALLOWED_SSO_HOST_SUFFIXES = listOf(
+    "douyin.com",
+    "bytedance.com",
+    "snssdk.com",
+    "amemv.com",
+    "zijieapi.com",
+    "bytednsdoc.com",
+    "bytescm.com",
+    "byteimg.com",
+    "bytedance.net",
+    "toutiao.com",
+)
+
+internal fun isAllowedDouyinSsoNavigationUrl(rawUrl: String?): Boolean {
+    val trimmed = rawUrl?.trim().orEmpty()
+    if (trimmed.isEmpty()) return false
+    val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (!uri.userInfo.isNullOrEmpty()) return false
+    val host = uri.host?.trimEnd('.')?.lowercase().orEmpty()
+    if (host.isEmpty()) return false
+    return ALLOWED_SSO_HOST_SUFFIXES.any { suffix ->
+        host == suffix || host.endsWith(".$suffix")
+    }
+}
+
+internal fun sanitizeJsLogSourceUrl(sourceUrl: String): String {
+    if (sourceUrl.isBlank()) return sourceUrl
+    val uri = runCatching { java.net.URI(sourceUrl.trim()) }.getOrNull() ?: return "[redacted]"
+    val scheme = uri.scheme?.lowercase() ?: return "[redacted]"
+    val host = uri.host ?: return "$scheme://[redacted]"
+    val path = uri.rawPath.orEmpty()
+    return "$scheme://$host$path"
 }
 
 private fun injectGlobalThisShim(view: WebView?) {

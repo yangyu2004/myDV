@@ -216,7 +216,7 @@ internal fun NavigationDrawerDialog(
                 }
             }
         }
-        LaunchedEffect(Unit) { withFrameNanos { selectedRequester.requestFocus() } }
+        LaunchedEffect(Unit) { withFrameNanos { runCatching { selectedRequester.requestFocus() } } }
     }
 }
 

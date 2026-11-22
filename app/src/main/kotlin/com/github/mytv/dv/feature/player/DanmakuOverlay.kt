@@ -2,11 +2,7 @@ package com.github.mytv.dv.feature.player
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,10 +16,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -39,7 +33,6 @@ import com.github.mytv.dv.domain.danmaku.DanmakuComment
 import com.github.mytv.dv.domain.danmaku.DanmakuPlaybackSession
 import com.github.mytv.dv.domain.danmaku.DanmakuSettings
 import com.github.mytv.dv.domain.danmaku.DanmakuTimeline
-import com.github.mytv.dv.network.ApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -179,9 +172,10 @@ internal fun PlayerDanmakuOverlay(
                 comments = session.load(window, durationMillis)
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: ApiException) {
+            } catch (_: Exception) {
                 // A definite failure consumes this retry intent; changing minute windows must
                 // not silently repeat a failed detail refresh. Cancellation can resume it.
+                // Guard against any non-cancellation runtime error so danmaku never crashes video playback.
                 refreshedRetry = retry
                 hasError = true
             }
@@ -256,14 +250,6 @@ internal fun PlayerDanmakuOverlay(
         usePrecomputedTimeline = useAsyncTimeline,
         onViewportChanged = { viewport = it },
     )
-
-    if (hasError) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-            TextButton(onClick = { retry++ }, modifier = Modifier.padding(16.dp)) {
-                Text("弹幕加载失败，点击重试", color = Color.White)
-            }
-        }
-    }
 }
 
 /** Non-focusable drawing layer. The supplied position is the media clock, including pause and seek. */

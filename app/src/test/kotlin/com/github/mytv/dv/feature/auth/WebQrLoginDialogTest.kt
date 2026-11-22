@@ -245,4 +245,28 @@ class WebQrLoginDialogTest {
             ),
         )
     }
+
+    @Test
+    fun allowedDouyinSsoNavigationUrlEnforcesHttpsAndTrustedHosts() {
+        assertTrue(isAllowedDouyinSsoNavigationUrl("https://sso.douyin.com/"))
+        assertTrue(isAllowedDouyinSsoNavigationUrl("https://www.douyin.com/passport/web/login"))
+        assertTrue(isAllowedDouyinSsoNavigationUrl("https://lf-webcast.bytednsdoc.com/script.js"))
+
+        assertFalse(isAllowedDouyinSsoNavigationUrl("http://sso.douyin.com/"))
+        assertFalse(isAllowedDouyinSsoNavigationUrl("snssdk1128://webview?url=https://sso.douyin.com"))
+        assertFalse(isAllowedDouyinSsoNavigationUrl("intent://douyin.com/#Intent;end"))
+        assertFalse(isAllowedDouyinSsoNavigationUrl("file:///data/local/tmp/leak.html"))
+        assertFalse(isAllowedDouyinSsoNavigationUrl("https://evil.example/sso.douyin.com"))
+        assertFalse(isAllowedDouyinSsoNavigationUrl("https://attacker@sso.douyin.com/"))
+        assertFalse(isAllowedDouyinSsoNavigationUrl(null))
+    }
+
+    @Test
+    fun sanitizeJsLogSourceUrlStripsSensitiveQueryAndFragment() {
+        assertEquals(
+            "https://sso.douyin.com/login",
+            sanitizeJsLogSourceUrl("https://sso.douyin.com/login?token=secret123#frag=abc"),
+        )
+        assertEquals("[redacted]", sanitizeJsLogSourceUrl("not a valid uri :::"))
+    }
 }

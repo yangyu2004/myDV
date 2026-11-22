@@ -41,6 +41,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -229,9 +230,13 @@ class BrowserViewModel(
         val video = mutableState.value.videos.items.firstOrNull { it.videoId == videoId } ?: return null
         return DanmakuPlaybackSession(
             video,
-            fetchDetail = { repository.fetchVideoDetail(activeSession.cookie, videoId) },
+            fetchDetail = {
+                val effective = ensureGuestBootstrappedIfNeeded(activeSession)
+                repository.fetchVideoDetail(effective.cookie, videoId)
+            },
             fetchWindow = { start, end, duration, token ->
-                repository.fetchDanmaku(activeSession.cookie, videoId, start, end, duration, token)
+                val effective = ensureGuestBootstrappedIfNeeded(activeSession)
+                repository.fetchDanmaku(effective.cookie, videoId, start, end, duration, token)
             },
         )
     }
@@ -240,8 +245,10 @@ class BrowserViewModel(
         if (!videoId.matches(VIDEO_ID_REGEX)) return null
         val activeSession = session ?: return null
         return try {
-            val refreshed = applyVideoOverrides(repository.fetchVideoDetail(activeSession.cookie, videoId))
-            if (session !== activeSession) return null
+            val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+            val refreshed = applyVideoOverrides(repository.fetchVideoDetail(effectiveSession.cookie, videoId))
+            val currentSession = session
+            if (currentSession !== activeSession && currentSession !== effectiveSession) return null
             refreshedVideos[videoId] = refreshed
             mutableState.update { current ->
                 val updatedItems = current.videos.items.map { item ->
@@ -619,13 +626,13 @@ class BrowserViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: ApiException.LoginRequired) {
-                runCatching { sessions.signOut() }
+                runSuspendCatching { sessions.signOut() }
                 AuthOutcome(
                     session = sessions.startGuestSession(allowFallbackEmptyCookie = true),
                     noticeMessage = "登录状态已失效，当前以游客模式浏览",
                 )
             } catch (_: ApiException.Business) {
-                runCatching { sessions.signOut() }
+                runSuspendCatching { sessions.signOut() }
                 AuthOutcome(
                     session = sessions.startGuestSession(allowFallbackEmptyCookie = true),
                     noticeMessage = "登录状态已失效，当前以游客模式浏览",
@@ -762,6 +769,7 @@ class BrowserViewModel(
 
     private fun handleLoginExpired(expiredSession: AuthenticatedSession? = session) {
         if (expiredSession == null || expiredSession.isGuest || session !== expiredSession) return
+        val expiredAccountId = expiredSession.user.userId
         cancelHistoryWrites()
         cancelInteractionWrites()
         sessionVerificationJob?.cancel()
@@ -776,6 +784,10 @@ class BrowserViewModel(
         likedOverrides.clear()
         collectedOverrides.clear()
         followedOverrides.clear()
+        if (expiredAccountId.isNotBlank()) {
+            interactionStore.clear(expiredAccountId)
+            recommendationHistory.clear(expiredAccountId)
+        }
         clearNavigation()
         val expiredMessage = PageLoadError.LOGIN_REQUIRED.message()
         mutableState.value = BrowserUiState(
@@ -787,10 +799,26 @@ class BrowserViewModel(
         authenticationJob = viewModelScope.launch {
             try {
                 sessions.signOut()
-                if (enterGuestSessionAfterAccountCleanup(noticeMessage = "登录已失效，当前以游客模式继续浏览")) {
+                currentCoroutineContext().ensureActive()
+                val historyCleared = runSuspendCatching { searchHistory.clearSearches() }.isSuccess
+                runSuspendCatching { withContext(Dispatchers.IO) { onSignOutCleanup() } }
+                val historyError = if (historyCleared) null else "无法读写搜索历史，请重试"
+                if (
+                    enterGuestSessionAfterAccountCleanup(
+                        noticeMessage = "登录已失效，当前以游客模式继续浏览",
+                        searchHistoryError = historyError,
+                    )
+                ) {
                     return@launch
                 }
-                mutableState.update { it.copy(isAuthenticating = false, authenticationError = expiredMessage) }
+                mutableState.update {
+                    it.copy(
+                        isAuthenticating = false,
+                        authenticationError = expiredMessage,
+                        searchHistory = searchHistory.queries.value,
+                        searchHistoryError = historyError,
+                    )
+                }
             } catch (_: SessionStorageException) {
                 mutableState.update {
                     it.copy(
@@ -826,11 +854,14 @@ class BrowserViewModel(
         clearNavigation()
         mutableState.value = BrowserUiState(isAuthenticating = true, searchHistory = searchHistory.queries.value)
         authenticationJob = viewModelScope.launch {
-            val historyCleared = runCatching { searchHistory.clearSearches() }.isSuccess
-            runCatching { withContext(Dispatchers.IO) { onSignOutCleanup() } }
-            val historyError = if (historyCleared) null else "无法读写搜索历史，请重试"
             try {
+                // Claim the sign-out sequence number before slow disk/cache cleanup so a rapid
+                // subsequent signIn() can never be superseded by a cancelled sign-out coroutine.
                 sessions.signOut()
+                currentCoroutineContext().ensureActive()
+                val historyCleared = runSuspendCatching { searchHistory.clearSearches() }.isSuccess
+                runSuspendCatching { withContext(Dispatchers.IO) { onSignOutCleanup() } }
+                val historyError = if (historyCleared) null else "无法读写搜索历史，请重试"
                 if (enterGuestSessionAfterAccountCleanup(searchHistoryError = historyError)) {
                     return@launch
                 }
@@ -1178,20 +1209,35 @@ class BrowserViewModel(
         persistNavigation()
         detailJob = viewModelScope.launch {
             try {
-                val detail = applyVideoOverrides(repository.fetchVideoDetail(activeSession.cookie, videoId))
-                if (session === activeSession && mutableState.value.playingVideoId == videoId && mutableState.value.isDetailVisible) {
+                val effectiveSession = ensureGuestBootstrappedIfNeeded(activeSession)
+                val detail = applyVideoOverrides(repository.fetchVideoDetail(effectiveSession.cookie, videoId))
+                val currentSession = session
+                if (
+                    (currentSession === activeSession || currentSession === effectiveSession) &&
+                    mutableState.value.playingVideoId == videoId &&
+                    mutableState.value.isDetailVisible
+                ) {
                     mutableState.update { it.copy(videoDetail = detail, isLoadingDetail = false, detailError = null) }
                 }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: ApiException.LoginRequired) {
-                if (checkSessionTrulyExpired(activeSession)) {
-                    handleLoginExpired(activeSession)
-                } else if (session === activeSession && mutableState.value.playingVideoId == videoId && mutableState.value.isDetailVisible) {
+                val latestSession = session ?: activeSession
+                if (checkSessionTrulyExpired(latestSession)) {
+                    handleLoginExpired(latestSession)
+                } else if (
+                    (session === activeSession || session === latestSession) &&
+                    mutableState.value.playingVideoId == videoId &&
+                    mutableState.value.isDetailVisible
+                ) {
                     mutableState.update { it.copy(isLoadingDetail = false, detailError = "视频详情加载失败，请重试") }
                 }
             } catch (_: Exception) {
-                if (session === activeSession && mutableState.value.playingVideoId == videoId && mutableState.value.isDetailVisible) {
+                if (
+                    (session === activeSession || session?.isGuest == activeSession.isGuest) &&
+                    mutableState.value.playingVideoId == videoId &&
+                    mutableState.value.isDetailVisible
+                ) {
                     mutableState.update { it.copy(isLoadingDetail = false, detailError = "视频详情加载失败，请重试") }
                 }
             }
@@ -1842,6 +1888,14 @@ class BrowserViewModel(
         is ApiException.Network -> "网络连接失败，请重试"
         is ApiException.LoginRequired -> "请输入有效的登录 Cookie"
         else -> "无法验证登录状态，请更新 Cookie 后重试"
+    }
+
+    private inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (throwable: Throwable) {
+        Result.failure(throwable)
     }
 
     companion object {

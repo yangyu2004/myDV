@@ -1,11 +1,14 @@
 package com.github.mytv.dv.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import java.io.IOException
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Owns response closure, bounded reads, cancellation and safe transport errors. */
@@ -23,42 +26,58 @@ class HttpTransport @JvmOverloads constructor(
     ): T = withContext(Dispatchers.IO) {
         var currentRequest = request
         repeat(MAX_REDIRECTS + 1) { attempt ->
-            val response = awaitResponse(currentRequest)
-            if (allowHttpsRedirects && currentRequest.url.scheme == "https" && response.code in REDIRECT_CODES) {
-                if (attempt == MAX_REDIRECTS) {
-                    response.close()
-                    throw ApiException.InvalidResponse()
+            currentCoroutineContext().ensureActive()
+            val call = client.newCall(currentRequest)
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) {
+                    call.cancel()
                 }
-                val redirected = try {
-                    buildSafeHttpsRedirect(currentRequest, response)
-                } catch (exception: ApiException) {
+            }
+            try {
+                val response = awaitResponse(call)
+                if (allowHttpsRedirects && currentRequest.url.scheme == "https" && response.code in REDIRECT_CODES) {
+                    if (attempt == MAX_REDIRECTS) {
+                        response.close()
+                        throw ApiException.InvalidResponse()
+                    }
+                    val redirected = try {
+                        buildSafeHttpsRedirect(currentRequest, response)
+                    } catch (exception: CancellationException) {
+                        response.close()
+                        throw exception
+                    } catch (exception: ApiException) {
+                        response.close()
+                        throw exception
+                    } catch (_: Exception) {
+                        response.close()
+                        throw ApiException.InvalidResponse()
+                    }
                     response.close()
-                    throw exception
-                } catch (_: Exception) {
-                    response.close()
-                    throw ApiException.InvalidResponse()
-                }
-                response.close()
-                currentRequest = redirected
-            } else {
-                return@withContext response.use { activeResponse ->
-                    try {
-                        decode(activeResponse)
-                    } catch (exception: Exception) {
-                        throw when (exception) {
-                            is ApiException -> exception
-                            is IOException -> ApiException.Network()
-                            else -> ApiException.InvalidResponse()
+                    currentRequest = redirected
+                } else {
+                    return@withContext response.use { activeResponse ->
+                        try {
+                            decode(activeResponse)
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            currentCoroutineContext().ensureActive()
+                            throw when (exception) {
+                                is ApiException -> exception
+                                is IOException -> ApiException.Network()
+                                else -> ApiException.InvalidResponse()
+                            }
                         }
                     }
                 }
+            } finally {
+                cancelHandle?.dispose()
             }
         }
         throw ApiException.InvalidResponse()
     }
 
-    private suspend fun awaitResponse(request: Request): Response = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
+    private suspend fun awaitResponse(call: Call): Response = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, exception: IOException) {
@@ -70,7 +89,9 @@ class HttpTransport @JvmOverloads constructor(
                     response.close()
                     return
                 }
-                continuation.resume(response)
+                continuation.resume(response) { _, value, _ ->
+                    value.close()
+                }
             }
         })
     }

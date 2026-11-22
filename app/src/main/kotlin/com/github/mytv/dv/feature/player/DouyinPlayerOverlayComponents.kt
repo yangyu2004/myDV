@@ -1,7 +1,18 @@
 package com.github.mytv.dv.feature.player
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -170,15 +181,44 @@ internal fun BoxScope.DouyinPlayerClockBadge(
     visible: Boolean,
     nowMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestNowMillisProvider by rememberUpdatedState(nowMillisProvider)
     var nowEpochMillis by remember { mutableLongStateOf(nowMillisProvider()) }
 
-    LaunchedEffect(visible) {
+    DisposableEffect(context, visible) {
+        if (!visible) return@DisposableEffect onDispose {}
+        nowEpochMillis = latestNowMillisProvider()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                nowEpochMillis = latestNowMillisProvider()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        val registered = runCatching {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            true
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+    }
+
+    LaunchedEffect(visible, lifecycle) {
         if (!visible) return@LaunchedEffect
-        while (true) {
-            val current = nowMillisProvider()
-            nowEpochMillis = current
-            val delayMs = (60_000L - (current % 60_000L)).coerceIn(250L, 60_000L)
-            delay(delayMs)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val current = latestNowMillisProvider()
+                nowEpochMillis = current
+                val delayMs = (60_000L - (current % 60_000L)).coerceIn(250L, 60_000L)
+                delay(delayMs)
+            }
         }
     }
 

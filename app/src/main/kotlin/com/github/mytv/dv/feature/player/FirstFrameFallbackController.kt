@@ -95,6 +95,23 @@ internal object FirstFrameFallbackController {
             }
         }
 
+        // Step 1.5: On H.264/unknown first-frame timeout under hardware decoding, exhaust alternate
+        // H.264 CDN mirrors before downgrading low-end TV hardware into CPU software decoding.
+        if (
+            reason == FallbackFailureReason.FIRST_FRAME_TIMEOUT &&
+            !useSoftwareFallback &&
+            strategy != DecoderStrategy.SOFTWARE_FIRST &&
+            strategy != DecoderStrategy.FORCE_HEVC
+        ) {
+            val nextH264Mirror = (candidateIndex + 1 until candidateUrls.size).firstOrNull { idx ->
+                val codec = candidateCodecs[candidateUrls[idx]] ?: StreamCodec.UNKNOWN
+                if (currentCodec == StreamCodec.H264) codec == StreamCodec.H264 else codec != StreamCodec.HEVC
+            }
+            if (nextH264Mirror != null) {
+                return FallbackDecision(nextCandidateIndex = nextH264Mirror)
+            }
+        }
+
         // Step 2: Downgrade from hardware decoding to built-in system software decoding.
         val canSwitchToSoftware = !useSoftwareFallback &&
             !hasAttemptedSoftwareFallback &&

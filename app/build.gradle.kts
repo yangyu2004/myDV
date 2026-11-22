@@ -52,7 +52,16 @@ fun booleanOption(propName: String, envName: String, default: Boolean): Provider
 fun String.toBuildConfigLiteral(): String =
     "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
+val VALID_APPLICATION_ID_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+
 val appIdProvider = buildOption("mydv.applicationId", "MYDV_APPLICATION_ID")
+    .map { raw ->
+        val cleaned = raw.trim()
+        require(VALID_APPLICATION_ID_REGEX.matches(cleaned)) {
+            "mydv.applicationId / MYDV_APPLICATION_ID must be a valid Android applicationId, got '$raw'"
+        }
+        cleaned
+    }
     .orElse("com.github.mytv.dv.v2")
 
 val appVersionCodeProvider = intRangeOption(
@@ -69,7 +78,12 @@ val appVersionNameProvider = buildOption("mydv.versionName", "MYDV_VERSION_NAME"
 val appLabelProvider = buildOption("mydv.appLabel", "MYDV_APP_LABEL")
     .map { raw ->
         val cleaned = raw.trim()
-        require(cleaned.isNotEmpty() && cleaned.none { it.isISOControl() || it in "<>&$" }) {
+        require(
+            cleaned.isNotEmpty() &&
+                !cleaned.startsWith("@") &&
+                !cleaned.startsWith("?") &&
+                cleaned.none { it.isISOControl() || it in "<>&$\"'\\" },
+        ) {
             "mydv.appLabel / MYDV_APP_LABEL must be a non-empty plain display name, got '$raw'"
         }
         cleaned
@@ -157,6 +171,12 @@ val releaseKeyPassword = providers.gradleProperty("mydv.key.password")
     .orNull
     ?: releaseStorePassword
 
+val allowDebugSignedReleaseProvider = booleanOption(
+    "mydv.allowDebugSignedRelease",
+    "MYDV_ALLOW_DEBUG_SIGNED_RELEASE",
+    false,
+)
+
 val releaseKeystoreFile = releaseKeystorePath?.let { path ->
     rootProject.file(path).also { file ->
         require(file.isFile) { "Configured release keystore does not exist: $file" }
@@ -204,10 +224,15 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (releaseKeystoreFile != null) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = when {
+                releaseKeystoreFile != null -> signingConfigs.getByName("release")
+                allowDebugSignedReleaseProvider.get() -> {
+                    logger.warn(
+                        "WARNING: Signing release build with debug keystore because mydv.allowDebugSignedRelease=true. Do not distribute publicly.",
+                    )
+                    signingConfigs.getByName("debug")
+                }
+                else -> null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

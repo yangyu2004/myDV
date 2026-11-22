@@ -58,6 +58,8 @@ internal fun VideoPlayerScreen(
     onDismissInteractionError: () -> Unit = {},
     allowBackClose: Boolean = true,
     onExitApp: (() -> Unit)? = null,
+    externalDanmakuRetryTrigger: Int = 0,
+    onDanmakuErrorChanged: (Boolean) -> Unit = {},
 ) {
     val danmakuSession = remember(selectedVideoId) { createDanmakuSession(selectedVideoId) }
     val selector = remember { PlaybackUrlSelector() }
@@ -283,6 +285,8 @@ internal fun VideoPlayerScreen(
         adjacentQueue = adjacentQueue,
         allowBackClose = allowBackClose,
         onExitApp = onExitApp,
+        externalDanmakuRetryTrigger = externalDanmakuRetryTrigger,
+        onDanmakuErrorChanged = onDanmakuErrorChanged,
         overlayContent = { overlayState ->
             var isOverlayVisible by remember(selectedVideoId) { mutableStateOf(true) }
             var hadPaused by remember(selectedVideoId) { mutableStateOf(false) }

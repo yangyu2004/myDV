@@ -44,8 +44,8 @@ class FirstFrameFallbackControllerTest {
     }
 
     @Test
-    fun subsequentTimeoutOnH264SwitchesToSoftwareDecoderWithToast() {
-        val decision = FirstFrameFallbackController.decideFallback(
+    fun subsequentTimeoutOnH264ExhaustsMirrorsBeforeSwitchingToSoftwareDecoder() {
+        val mirrorDecision = FirstFrameFallbackController.decideFallback(
             candidateUrls = dualCandidates,
             candidateIndex = 2,
             candidateCodecs = codecMap,
@@ -55,9 +55,54 @@ class FirstFrameFallbackControllerTest {
             reason = FallbackFailureReason.FIRST_FRAME_TIMEOUT,
         )
 
-        assertEquals(2, decision.nextCandidateIndex)
-        assertTrue(decision.activateSoftwareFallback)
-        assertTrue(decision.toastMessage.orEmpty().contains("软解"))
+        assertEquals(3, mirrorDecision.nextCandidateIndex)
+        assertFalse(mirrorDecision.activateSoftwareFallback)
+
+        val softwareDecision = FirstFrameFallbackController.decideFallback(
+            candidateUrls = dualCandidates,
+            candidateIndex = 3,
+            candidateCodecs = codecMap,
+            strategy = DecoderStrategy.SMART,
+            useSoftwareFallback = false,
+            hasAttemptedSoftwareFallback = false,
+            reason = FallbackFailureReason.FIRST_FRAME_TIMEOUT,
+        )
+
+        assertEquals(2, softwareDecision.nextCandidateIndex)
+        assertTrue(softwareDecision.activateSoftwareFallback)
+        assertTrue(softwareDecision.toastMessage.orEmpty().contains("软解"))
+    }
+
+    @Test
+    fun h264FirstTimeoutExhaustsAlternateH264MirrorsBeforeSoftwareFallback() {
+        val h264FirstCandidates = listOf(
+            "https://cdn.example/h264-1.mp4",
+            "https://cdn.example/h264-2.mp4",
+            "https://cdn.example/hevc-1.mp4",
+        )
+        val firstMirrorDecision = FirstFrameFallbackController.decideFallback(
+            candidateUrls = h264FirstCandidates,
+            candidateIndex = 0,
+            candidateCodecs = codecMap,
+            strategy = DecoderStrategy.H264_FIRST,
+            useSoftwareFallback = false,
+            hasAttemptedSoftwareFallback = false,
+            reason = FallbackFailureReason.FIRST_FRAME_TIMEOUT,
+        )
+        assertEquals(1, firstMirrorDecision.nextCandidateIndex)
+        assertFalse(firstMirrorDecision.activateSoftwareFallback)
+
+        val decoderErrorDecision = FirstFrameFallbackController.decideFallback(
+            candidateUrls = h264FirstCandidates,
+            candidateIndex = 0,
+            candidateCodecs = codecMap,
+            strategy = DecoderStrategy.H264_FIRST,
+            useSoftwareFallback = false,
+            hasAttemptedSoftwareFallback = false,
+            reason = FallbackFailureReason.DECODER_ERROR,
+        )
+        assertEquals(0, decoderErrorDecision.nextCandidateIndex)
+        assertTrue(decoderErrorDecision.activateSoftwareFallback)
     }
 
     @Test

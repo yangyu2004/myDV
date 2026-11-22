@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -206,13 +207,15 @@ internal fun MediaPlaybackScreen(
     onDoubleConfirm: (() -> Unit)? = null,
     onLongConfirm: (() -> Unit)? = null,
     showControllerOnConfirm: Boolean = !isLive,
-    decoderStrategy: DecoderStrategy = DecoderStrategy.SMART,
+    decoderStrategy: DecoderStrategy = DecoderStrategy.H264_FIRST,
     candidateCodecs: Map<String, StreamCodec> = emptyMap(),
     emptyUrlMessage: String? = null,
     coverUrls: List<String> = emptyList(),
     adjacentQueue: List<QueuedMediaItem> = emptyList(),
     allowBackClose: Boolean = true,
     onExitApp: (() -> Unit)? = null,
+    externalDanmakuRetryTrigger: Int = 0,
+    onDanmakuErrorChanged: (Boolean) -> Unit = {},
     overlayContent: (@Composable BoxScope.(PlaybackOverlayState) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -328,8 +331,24 @@ internal fun MediaPlaybackScreen(
     var isMenuVisible by remember { mutableStateOf(false) }
     var playerView by remember { mutableStateOf<RemotePlayerView?>(null) }
     var seekPreview by remember(mediaId) { mutableStateOf(SeekPreviewState()) }
+    val isSeekPreviewVisible by remember(mediaId) { derivedStateOf { seekPreview.isVisible } }
     var hasDanmakuError by remember(mediaId) { mutableStateOf(false) }
     var danmakuRetryTrigger by remember(mediaId) { mutableIntStateOf(0) }
+    val latestOnDanmakuErrorChanged by rememberUpdatedState(onDanmakuErrorChanged)
+
+    LaunchedEffect(isLive) {
+        if (isLive) {
+            seekPreview = SeekPreviewState()
+        }
+    }
+    LaunchedEffect(mediaId, hasDanmakuError) {
+        latestOnDanmakuErrorChanged(hasDanmakuError)
+    }
+    DisposableEffect(mediaId) {
+        onDispose {
+            latestOnDanmakuErrorChanged(false)
+        }
+    }
 
     LaunchedEffect(isExternalOverlayOpen) {
         if (isExternalOverlayOpen) {
@@ -712,8 +731,16 @@ internal fun MediaPlaybackScreen(
                 player.currentTracks.groups.isNotEmpty() &&
                 player.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
             if (!isAudioOnlyReady) {
+                val isPureNetworkBufferingStall = player.playbackState == Player.STATE_BUFFERING &&
+                    player.bufferedPosition <= player.currentPosition &&
+                    player.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
+                val timeoutReason = if (isPureNetworkBufferingStall) {
+                    FallbackFailureReason.OTHER
+                } else {
+                    FallbackFailureReason.FIRST_FRAME_TIMEOUT
+                }
                 currentHandleFallbackFailure(
-                    FallbackFailureReason.FIRST_FRAME_TIMEOUT,
+                    timeoutReason,
                     currentPlaybackFailureMessage(),
                     false,
                 )
@@ -835,6 +862,9 @@ internal fun MediaPlaybackScreen(
             }
 
             override fun onRenderedFirstFrame() {
+                if (isLive) {
+                    recoveredLiveWindowUrl = null
+                }
                 val currentId = player.currentMediaItem?.mediaId
                 if (currentId != null) {
                     autoAdvancedRenderedMediaId.set(currentId)
@@ -950,9 +980,6 @@ internal fun MediaPlaybackScreen(
                 view.onDoubleConfirm = currentDoubleConfirm
                 view.onLongConfirm = currentLongConfirm
                 view.onSeekPreviewChanged = { seekPreview = it }
-                if (isLive && seekPreview.isVisible) {
-                    seekPreview = SeekPreviewState()
-                }
                 view.setShowFastForwardButton(!isLive)
                 view.setShowRewindButton(!isLive)
                 if (shouldOwnFocus && !view.hasFocus()) {
@@ -1003,13 +1030,13 @@ internal fun MediaPlaybackScreen(
                     session = danmakuSession,
                     settings = danmakuSettings,
                     playbackSpeed = playbackSpeed,
-                    externalRetryTrigger = danmakuRetryTrigger,
+                    externalRetryTrigger = danmakuRetryTrigger + externalDanmakuRetryTrigger,
                     onErrorChanged = { hasDanmakuError = it },
                 )
             }
         }
         val isDialogOrErrorOpen = error != null || isMenuVisible || isExternalOverlayOpen
-        val seekHudVisible = !isLive && seekPreview.isVisible && !isDialogOrErrorOpen && !isWaitingForNextVideo
+        val seekHudVisible = !isLive && isSeekPreviewVisible && !isDialogOrErrorOpen && !isWaitingForNextVideo
         if (overlayContent != null) {
             val isPaused = !isPlayerPlayWhenReady &&
                 playerPlaybackState != Player.STATE_IDLE &&
@@ -1024,7 +1051,7 @@ internal fun MediaPlaybackScreen(
             )
         }
         PlaybackSeekHud(
-            state = seekPreview,
+            stateProvider = { seekPreview },
             visible = seekHudVisible,
         )
         if (isWaitingForNextVideo && error == null && !isMenuVisible) {

@@ -3,6 +3,8 @@ package com.github.mytv.dv.app
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -11,6 +13,7 @@ import com.github.mytv.dv.BuildConfig
 import com.github.mytv.dv.auth.EncryptedSessionStore
 import com.github.mytv.dv.auth.PreferencesGuestSessionStore
 import com.github.mytv.dv.auth.SessionRepository
+import com.github.mytv.dv.feature.auth.clearDouyinWebViewSessionData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -104,13 +107,39 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
             }
         }
         // Only evict the persistent SimpleCache disk index when the OS reaches
-        // TRIM_MEMORY_COMPLETE; running foreground trim events must not wipe
-        // cached playback segments out from under active video playback.
-        if (shouldClearDiskMediaCache(level)) {
-            runCatching {
-                if (_mediaCache.isInitialized()) {
-                    _mediaCache.value.clear()
-                }
+        // TRIM_MEMORY_COMPLETE; dispatch off the main thread to avoid ANRs on slow eMMC storage.
+        if (shouldClearDiskMediaCache(level) && _mediaCache.isInitialized()) {
+            applicationScope.launch {
+                runCatching { _mediaCache.value.clear() }
+            }
+        }
+    }
+
+    /**
+     * Clears all locally cached user footprints (preloads, media disk segments, image caches,
+     * and WebView cookies/storage) on sign-out or session expiration without eagerly initializing
+     * unused media caches.
+     */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun clearUserFootprints() {
+        runCatching {
+            if (_videoPreloader.isInitialized()) {
+                _videoPreloader.value.cancel()
+            }
+            VideoPreloader.cancelAll()
+        }
+        if (_mediaCache.isInitialized()) {
+            runCatching { _mediaCache.value.clear() }
+        }
+        runCatching {
+            activeImageLoader?.memoryCache?.clear()
+        }
+        runCatching {
+            activeImageLoader?.diskCache?.clear()
+        }
+        runCatching {
+            Handler(Looper.getMainLooper()).post {
+                clearDouyinWebViewSessionData()
             }
         }
     }

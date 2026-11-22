@@ -782,6 +782,44 @@ class BrowserViewModelTest {
         val expired = withTimeout(5000) { model.state.first { !it.isAuthenticating && it.currentUser == null && it.authenticationError != null } }
         assertEquals("登录已失效，请重新登录", expired.authenticationError)
         assertNull(saved)
+        assertEquals(2, cleanupCalls)
+    }
+
+    @Test fun cancelledSignOutCannotSupersedeRapidSubsequentSignIn() = runBlocking<Unit> {
+        var saved: SessionCookie? = SessionCookie.parse("sessionid=old-user")
+        val api = DouyinApiClient(DouyinRequestFactory(RequestSigner { _, _ -> "synthetic" }, server.url("/")), SignedRequestExecutor(client))
+        val cleanupEntered = CompletableDeferred<Unit>()
+        val allowCleanupFinish = CompletableDeferred<Unit>()
+        val sessionStore = object : SessionStore {
+            override suspend fun readCookie() = saved
+            override suspend fun writeCookie(cookie: SessionCookie) { saved = cookie }
+            override suspend fun clearCookie() { saved = null }
+        }
+        withContext(main) {
+            store.clear()
+            model = BrowserViewModel(
+                SessionRepository(sessionStore) { user },
+                VideoRepository(api),
+                onSignOutCleanup = {
+                    cleanupEntered.complete(Unit)
+                    runBlocking { allowCleanupFinish.await() }
+                },
+            )
+            store = ViewModelStore().apply { put("browser", model) }
+        }
+        waitForFeed()
+        withContext(main) { model.signOut() }
+        withTimeout(5000) { cleanupEntered.await() }
+
+        // User signs back in while slow disk cleanup from the previous sign-out is still running.
+        withContext(main) { model.signIn("sessionid=fresh-relogin") }
+        allowCleanupFinish.complete(Unit)
+
+        val relogged = withTimeout(5000) {
+            model.state.first { !it.isAuthenticating && it.currentUser != null && it.videos.items.isNotEmpty() }
+        }
+        assertNull(relogged.authenticationError)
+        assertEquals("fresh-relogin", saved?.getValue("sessionid"))
     }
 
     @Test fun searchWithQuerySkipsHotSearchAndInterruptedDiscoveryRecoversOnReturn() = runBlocking<Unit> {

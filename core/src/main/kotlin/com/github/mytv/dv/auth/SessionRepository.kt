@@ -59,7 +59,7 @@ class SessionRepository(
         val storedGuest = storageMutex.withLock {
             currentCoroutineContext().ensureActive()
             if (!isCurrentOperation(operationId)) return null
-            runCatching { guestStore?.readCookie() }.getOrNull()?.takeUnless { it.isEmpty }
+            runSuspendCatching { guestStore?.readCookie() }.getOrNull()?.takeUnless { it.isEmpty }
         }
         val bootstrapGuest = prepareGuestCookie
         if (bootstrapGuest == null && storedGuest == null && !allowFallbackEmptyCookie) return null
@@ -84,7 +84,7 @@ class SessionRepository(
             currentCoroutineContext().ensureActive()
             if (!isCurrentOperation(operationId)) return@withLock null
             if (!guestCookie.isEmpty) {
-                runCatching { guestStore?.writeCookie(guestCookie) }
+                runSuspendCatching { guestStore?.writeCookie(guestCookie) }
             }
             val guestSession = AuthenticatedSession(guestCookie, GUEST_USER, isGuest = true)
             currentCommittedSession = guestSession
@@ -138,7 +138,7 @@ class SessionRepository(
             if (nextHeader == committed.cookie.toRequestHeader()) return@withLock
             val targetStore = if (committed.isGuest) guestStore else store
             if (targetStore != null && !next.isEmpty) {
-                runCatching { targetStore.writeCookie(next) }
+                runSuspendCatching { targetStore.writeCookie(next) }
             }
             currentCommittedSession = AuthenticatedSession(next, committed.user, committed.isGuest)
             activeCookieHeader = nextHeader.takeIf { it.isNotBlank() }
@@ -177,6 +177,14 @@ class SessionRepository(
         if (cookie.isEmpty) throw ApiException.LoginRequired()
         val prepared = prepareCookie(cookie)
         return AuthenticatedSession(prepared, fetchCurrentUser(prepared))
+    }
+
+    private inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (throwable: Throwable) {
+        Result.failure(throwable)
     }
 
     companion object {

@@ -64,18 +64,19 @@ class PreferencesGuestSessionStore internal constructor(
         private const val GUEST_COOKIE_KEY = "guest_cookie"
         private const val GUEST_WEB_ID_KEY = "guest_web_id"
         private val SAFE_WEB_ID_REGEX = Regex("[0-9]{1,64}")
-        private val ACCOUNT_COOKIE_NAMES = setOf(
-            "sessionid",
-            "sessionid_ss",
-            "sid_tt",
-            "uid_tt",
-            "uid_tt_ss",
-            "sid_guard",
-            "passport_csrf_token",
-            "passport_csrf_token_default",
+        private val ALLOWED_GUEST_COOKIE_NAMES = setOf(
+            "s_v_web_id",
+            "ttwid",
+            "odin_tt",
+            "mstoken",
+            "uifid",
+            "uifid_temp",
+            "webid",
+            "__ac_nonce",
+            "__ac_signature",
         )
 
         fun stripAccountCookies(cookie: SessionCookie): SessionCookie =
-            ACCOUNT_COOKIE_NAMES.fold(cookie) { current, name -> current.withoutValue(name) }
+            cookie.retainOnly(ALLOWED_GUEST_COOKIE_NAMES)
     }
 }

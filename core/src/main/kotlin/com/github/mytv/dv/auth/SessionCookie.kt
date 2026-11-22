@@ -8,6 +8,8 @@ class SessionCookie private constructor(private val values: Map<String, String>,
         return SessionCookie(values, webId)
     }
     fun withoutValue(name: String): SessionCookie = SessionCookie(values - name, webId)
+    fun retainOnly(allowedNamesLowercase: Set<String>): SessionCookie =
+        SessionCookie(values.filterKeys { it.lowercase() in allowedNamesLowercase }, webId)
 
     val isEmpty: Boolean get() = values.isEmpty()
     fun getValue(name: String): String? = values[name]

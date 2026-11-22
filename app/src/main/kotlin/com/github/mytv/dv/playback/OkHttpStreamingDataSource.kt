@@ -28,6 +28,7 @@ import java.io.InterruptedIOException
 import java.net.ProtocolException
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -42,6 +43,7 @@ internal class OkHttpStreamingDataSource(
     private val client: OkHttpClient,
     private val cookieProvider: () -> String? = { null },
     defaultProperties: HttpDataSource.RequestProperties? = null,
+    private val uriParser: (String) -> Uri = { it.toUri() },
 ) : BaseDataSource(/* isNetwork = */ true), HttpDataSource {
 
     class Factory(
@@ -103,6 +105,9 @@ internal class OkHttpStreamingDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
+        closeConnectionQuietly()
+        this.response = null
+        this.connectionEstablished = false
         this.dataSpec = dataSpec
         this.bytesRead = 0L
         this.bytesToRead = 0L
@@ -130,18 +135,20 @@ internal class OkHttpStreamingDataSource(
         }
 
         this.response = finalResponse
-        this.resolvedUri = finalResponse.request.url.toString().toUri()
+        this.resolvedUri = uriParser(finalResponse.request.url.toString())
         val body = finalResponse.body
         this.responseByteStream = body?.byteStream()
         val responseCode = finalResponse.code
 
         if (!finalResponse.isSuccessful) {
             if (responseCode == 416) {
-                val documentSize = HttpUtil.getDocumentSize(finalResponse.headers["Content-Range"])
+                val documentSize = parseContentRangeDocumentSize(finalResponse.headers["Content-Range"])
                 if (dataSpec.position == documentSize) {
+                    closeConnectionQuietly()
+                    bytesToRead = 0L
                     connectionEstablished = true
                     transferStarted(dataSpec)
-                    return if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else 0L
+                    return 0L
                 }
             }
             val errorBody = readErrorBodySnippet(responseByteStream)
@@ -293,7 +300,7 @@ internal class OkHttpStreamingDataSource(
             builder.header(name, value)
         }
 
-        if (isTrustedDouyinHost(targetUrl.host)) {
+        if (targetUrl.isHttps && isTrustedDouyinHost(targetUrl.host)) {
             val cookie = cookieProvider()?.trim()?.takeIf { it.isNotEmpty() }
                 ?: mergedHeaders.entries.firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value
             if (!cookie.isNullOrBlank()) {
@@ -319,12 +326,17 @@ internal class OkHttpStreamingDataSource(
 
     private fun executeInterruptibly(call: Call): Response {
         val latch = CountDownLatch(1)
+        val abandoned = AtomicBoolean(false)
         val responseRef = AtomicReference<Response?>(null)
         val errorRef = AtomicReference<IOException?>(null)
 
         call.enqueue(object : Callback {
             override fun onResponse(call: Call, response: Response) {
-                responseRef.set(response)
+                if (abandoned.get() || !responseRef.compareAndSet(null, response)) {
+                    runCatching { response.close() }
+                } else if (abandoned.get()) {
+                    runCatching { responseRef.getAndSet(null)?.close() }
+                }
                 latch.countDown()
             }
 
@@ -337,27 +349,31 @@ internal class OkHttpStreamingDataSource(
         try {
             latch.await()
         } catch (_: InterruptedException) {
+            abandoned.set(true)
             call.cancel()
-            responseRef.getAndSet(null)?.close()
+            runCatching { responseRef.getAndSet(null)?.close() }
             Thread.currentThread().interrupt()
             throw InterruptedIOException("Streaming open interrupted")
         }
 
         errorRef.get()?.let { failure ->
-            responseRef.getAndSet(null)?.close()
+            abandoned.set(true)
+            runCatching { responseRef.getAndSet(null)?.close() }
             if (Thread.currentThread().isInterrupted || call.isCanceled()) {
                 throw InterruptedIOException(failure.message ?: "Streaming call cancelled")
             }
             throw failure
         }
 
-        val result = responseRef.get()
+        val result = responseRef.getAndSet(null)
         if (result == null) {
+            abandoned.set(true)
             call.cancel()
             throw IOException("Empty streaming response state")
         }
         if (Thread.currentThread().isInterrupted) {
-            result.close()
+            abandoned.set(true)
+            runCatching { result.close() }
             call.cancel()
             throw InterruptedIOException("Streaming open interrupted after response")
         }
@@ -478,6 +494,14 @@ internal class OkHttpStreamingDataSource(
             "amemv.com",
             "byteimg.com",
         )
+
+        private val CONTENT_RANGE_DOCUMENT_SIZE_REGEX = Regex("^bytes (?:\\d+-\\d+|\\*)/(\\d+)$")
+
+        internal fun parseContentRangeDocumentSize(contentRange: String?): Long {
+            val trimmed = contentRange?.trim() ?: return C.LENGTH_UNSET.toLong()
+            val match = CONTENT_RANGE_DOCUMENT_SIZE_REGEX.matchEntire(trimmed) ?: return C.LENGTH_UNSET.toLong()
+            return match.groupValues[1].toLongOrNull() ?: C.LENGTH_UNSET.toLong()
+        }
 
         private val activeCallsLock = Any()
         private val activeCallsByThread = HashMap<Thread, MutableSet<Call>>()

@@ -5,8 +5,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
 
+function loadPairingHtml() {
+  return readFileSync(new URL('../core/src/main/resources/pairing/index.html', import.meta.url), 'utf8');
+}
+
 function loadPairingScript() {
-  const html = readFileSync(new URL('../core/src/main/resources/pairing/index.html', import.meta.url), 'utf8');
+  const html = loadPairingHtml();
   const match = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i);
   assert.ok(match, 'pairing/index.html must contain an inline <script>');
   return match[1];
@@ -60,20 +64,26 @@ function mountPage(fetch, options = {}) {
     },
   };
   const document = {
+    activeElement: null,
     getElementById(id) {
       if (!elements.has(id)) {
-        elements.set(id, {
+        const element = {
           value: '',
           disabled: false,
           textContent: '',
           onclick: null,
+          focusCalls: 0,
           addEventListener(event, handler) {
             listeners.set(`${id}:${event}`, handler);
           },
           showModal() {},
           close() {},
-          focus() {},
-        });
+          focus() {
+            element.focusCalls++;
+            document.activeElement = element;
+          },
+        };
+        elements.set(id, element);
       }
       return elements.get(id);
     },
@@ -85,6 +95,7 @@ function mountPage(fetch, options = {}) {
     sessionStorage,
     fetch,
     AbortController,
+    AbortSignal: options.abortSignal ?? AbortSignal,
     setTimeout,
     clearTimeout,
   });
@@ -94,6 +105,7 @@ function mountPage(fetch, options = {}) {
     elements,
     location,
     sessionStorage,
+    clickOpen: () => listeners.get('open:click')(),
     submit: () => listeners.get('form:submit')({ preventDefault() {} }),
   };
 }
@@ -187,4 +199,39 @@ test('reloaded page restores token from sessionStorage, submits successfully, an
     throw new Error('No network call expected');
   }, { hash: '', sessionStorage: storage });
   assert.equal(afterCompletion.elements.get('open').disabled, true);
+});
+
+test('pairing HTML preserves no-referrer policy, vh fallback, compatible backdrop, and dialog focus fallback', () => {
+  const html = loadPairingHtml();
+  assert.match(html, /<meta\s+name="referrer"\s+content="no-referrer">/i);
+  assert.match(html, /margin:12vh auto;margin:12dvh auto/);
+  assert.match(html, /dialog::backdrop\{background:rgba\(0,0,0,\.6\)\}/);
+
+  const page = mountPage(async () => ({ ok: false }));
+  page.clickOpen();
+  assert.equal(page.elements.get('cookie').focusCalls, 1);
+});
+
+test('AbortSignal.timeout TimeoutError surfaces timeout message and keeps form retryable', async () => {
+  let receivedSignal = null;
+  const fakeSignal = { aborted: false };
+  const page = mountPage(async (_url, options) => {
+    receivedSignal = options.signal;
+    const err = new Error('The operation was aborted due to timeout');
+    err.name = 'TimeoutError';
+    throw err;
+  }, {
+    abortSignal: {
+      timeout(ms) {
+        assert.equal(ms, 10000);
+        return fakeSignal;
+      },
+    },
+  });
+  page.elements.get('cookie').value = 'sessionid=timeout-test';
+  await page.submit();
+  assert.equal(receivedSignal, fakeSignal);
+  assert.match(page.elements.get('error').textContent, /连接电视超时/);
+  assert.equal(page.elements.get('send').disabled, false);
+  assert.equal(page.elements.get('cancel').disabled, false);
 });

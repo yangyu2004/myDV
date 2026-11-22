@@ -61,20 +61,27 @@ fun VideoDetailDialog(
     onToggleFollow: ((UserProfile) -> Unit)? = null,
     onOpenNavigation: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
+    hasDanmakuError: Boolean = false,
+    onRetryDanmaku: (() -> Unit)? = null,
 ) {
     val primaryFocus = remember { FocusRequester() }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var menuKeyPressed by remember { mutableStateOf(false) }
 
-    val hasQuickActionBar = video != null && (
+    val canShowDanmakuRetry = hasDanmakuError && onRetryDanmaku != null
+    val videoAuthor = video?.author
+    val hasVideoSpecificQuickActions = video != null && (
         onToggleLike != null ||
             onToggleCollect != null ||
-            onToggleFollow != null ||
-            onOpenNavigation != null ||
-            onSettings != null
+            (videoAuthor != null && onToggleFollow != null && videoAuthor.userId.isNotBlank() && videoAuthor.userId != currentUserId) ||
+            videoAuthor != null
         )
+    val hasQuickActionBar = hasVideoSpecificQuickActions ||
+        canShowDanmakuRetry ||
+        onOpenNavigation != null ||
+        onSettings != null
 
-    LaunchedEffect(video?.videoId, video?.author?.userId, error, hasQuickActionBar) {
+    LaunchedEffect(video?.videoId, video?.author?.userId, error, hasQuickActionBar, canShowDanmakuRetry) {
         withFrameNanos { runCatching { primaryFocus.requestFocus() } }
     }
 
@@ -106,9 +113,7 @@ fun VideoDetailDialog(
             TvActionButton(
                 text = "关闭",
                 onClick = onDismiss,
-                modifier = if (video == null && error == null) {
-                    Modifier.focusRequester(primaryFocus)
-                } else if (video != null && !hasQuickActionBar && video.author == null && error == null) {
+                modifier = if (!hasQuickActionBar && error == null) {
                     Modifier.focusRequester(primaryFocus)
                 } else {
                     Modifier
@@ -160,44 +165,44 @@ fun VideoDetailDialog(
 
             error?.let { TvErrorBanner(it) }
 
-            video?.let { item ->
-                if (hasQuickActionBar) {
-                    var assignedPrimaryFocus = false
-                    fun nextFocusModifier(): Modifier {
-                        return if (!assignedPrimaryFocus) {
-                            assignedPrimaryFocus = true
-                            Modifier.focusRequester(primaryFocus)
-                        } else {
-                            Modifier
-                        }
+            if (hasQuickActionBar) {
+                var assignedPrimaryFocus = false
+                fun nextFocusModifier(): Modifier {
+                    return if (!assignedPrimaryFocus) {
+                        assignedPrimaryFocus = true
+                        Modifier.focusRequester(primaryFocus)
+                    } else {
+                        Modifier
                     }
+                }
 
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (video != null) {
                         if (onToggleLike != null) {
-                            val likeCountText = formatCount(item.statistics.likeCount)
+                            val likeCountText = formatCount(video.statistics.likeCount)
                             TvActionButton(
-                                text = if (item.isLiked) "已点赞 ($likeCountText)" else "点赞 ($likeCountText)",
+                                text = if (video.isLiked) "已点赞 ($likeCountText)" else "点赞 ($likeCountText)",
                                 leadingGlyph = "♥",
-                                isPrimary = item.isLiked,
-                                onClick = { onToggleLike(item) },
+                                isPrimary = video.isLiked,
+                                onClick = { onToggleLike(video) },
                                 modifier = nextFocusModifier(),
                             )
                         }
                         if (onToggleCollect != null) {
-                            val collectCountText = formatCount(item.statistics.collectionCount)
+                            val collectCountText = formatCount(video.statistics.collectionCount)
                             TvActionButton(
-                                text = if (item.isCollected) "已收藏 ($collectCountText)" else "收藏 ($collectCountText)",
+                                text = if (video.isCollected) "已收藏 ($collectCountText)" else "收藏 ($collectCountText)",
                                 leadingGlyph = "★",
-                                isPrimary = item.isCollected,
-                                onClick = { onToggleCollect(item) },
+                                isPrimary = video.isCollected,
+                                onClick = { onToggleCollect(video) },
                                 modifier = nextFocusModifier(),
                             )
                         }
-                        val author = item.author
+                        val author = video.author
                         if (
                             author != null &&
                             onToggleFollow != null &&
@@ -219,31 +224,44 @@ fun VideoDetailDialog(
                                 modifier = nextFocusModifier(),
                             )
                         }
-                        if (onOpenNavigation != null) {
-                            TvActionButton(
-                                text = "导航菜单",
-                                leadingGlyph = "☰",
-                                onClick = {
-                                    onDismiss()
-                                    onOpenNavigation()
-                                },
-                                modifier = nextFocusModifier(),
-                            )
-                        }
-                        if (onSettings != null) {
-                            TvActionButton(
-                                text = "播放设置",
-                                leadingGlyph = "⚙",
-                                onClick = {
-                                    onDismiss()
-                                    onSettings()
-                                },
-                                modifier = nextFocusModifier(),
-                            )
-                        }
+                    }
+                    if (canShowDanmakuRetry) {
+                        TvActionButton(
+                            text = "重试弹幕",
+                            isPrimary = true,
+                            onClick = {
+                                onRetryDanmaku?.invoke()
+                                onDismiss()
+                            },
+                            modifier = nextFocusModifier(),
+                        )
+                    }
+                    if (onOpenNavigation != null) {
+                        TvActionButton(
+                            text = "导航菜单",
+                            leadingGlyph = "☰",
+                            onClick = {
+                                onDismiss()
+                                onOpenNavigation()
+                            },
+                            modifier = nextFocusModifier(),
+                        )
+                    }
+                    if (onSettings != null) {
+                        TvActionButton(
+                            text = "播放设置",
+                            leadingGlyph = "⚙",
+                            onClick = {
+                                onDismiss()
+                                onSettings()
+                            },
+                            modifier = nextFocusModifier(),
+                        )
                     }
                 }
+            }
 
+            video?.let { item ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
