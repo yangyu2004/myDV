@@ -62,7 +62,8 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
 
     val searchHistory by lazy { SearchHistoryRepository(PreferencesSearchHistoryStore(this)) }
     val interactionState by lazy { PreferencesInteractionStateStore(this) }
-    val recommendationHistory by lazy { PreferencesRecommendationHistoryStore(this) }
+    private val _recommendationHistory = lazy { PreferencesRecommendationHistoryStore(this) }
+    val recommendationHistory: PreferencesRecommendationHistoryStore get() = _recommendationHistory.value
 
     private val imageHttpClient by lazy { createImageHttpClient() }
     private var activeImageLoader: ImageLoader? = null
@@ -96,6 +97,9 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && _recommendationHistory.isInitialized()) {
+            runCatching { _recommendationHistory.value.flushPendingWritesAsync() }
+        }
         if (shouldTrimInMemoryCaches(level)) {
             // 1. Cancel in-flight background preloads and release pending in-memory demuxed sources
             runCatching {

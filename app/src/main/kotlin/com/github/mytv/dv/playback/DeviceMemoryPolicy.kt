@@ -252,6 +252,16 @@ object DeviceMemoryPolicy {
     }
 
     /**
+     * Resolves target decode size (width x height px) for transient player cover placeholders
+     * to keep per-swipe Large Object Space (LOS) bitmap allocations bounded on Low-RAM TVs.
+     */
+    fun resolveCoverTargetSizePx(tier: MemoryTier): Pair<Int, Int> = when (tier) {
+        MemoryTier.LOW -> 640 to 360
+        MemoryTier.MID -> 800 to 450
+        MemoryTier.HIGH -> 960 to 540
+    }
+
+    /**
      * Resolves the Media3 PreloadMediaSource policy (ahead count and sample load durations).
      */
     fun resolveSourcePreloadPolicy(tier: MemoryTier): SourcePreloadPolicy = when (tier) {

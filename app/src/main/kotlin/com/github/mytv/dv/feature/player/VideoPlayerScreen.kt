@@ -63,7 +63,10 @@ internal fun VideoPlayerScreen(
 ) {
     val danmakuSession = remember(selectedVideoId) { createDanmakuSession(selectedVideoId) }
     val selector = remember { PlaybackUrlSelector() }
-    val selected = items.firstOrNull { it.videoId == selectedVideoId }
+    val selectedIndex = remember(items, selectedVideoId) {
+        items.indexOfFirst { it.videoId == selectedVideoId }
+    }
+    val selected = if (selectedIndex >= 0) items[selectedIndex] else null
     val currentSelected by rememberUpdatedState(selected)
     val currentDoubleTapLike by rememberUpdatedState(onDoubleTapLike)
     val currentLongPressCollect by rememberUpdatedState(onLongPressToggleCollect)
@@ -118,17 +121,16 @@ internal fun VideoPlayerScreen(
     }
     val preloadUrls = remember(
         items,
-        selectedVideoId,
+        selectedIndex,
         settings.preloadCount,
         settings.quality,
         settings.decoderStrategy,
         supportsHardwareHevc,
     ) {
-        val index = items.indexOfFirst { it.videoId == selectedVideoId }
-        if (index < 0 || settings.preloadCount <= 0) {
+        if (selectedIndex < 0 || settings.preloadCount <= 0) {
             emptyList()
         } else {
-            items.drop(index + 1)
+            items.drop(selectedIndex + 1)
                 .take(settings.preloadCount)
                 .mapNotNull {
                     selector.selectPlaybackUrls(
@@ -148,9 +150,13 @@ internal fun VideoPlayerScreen(
     val coverPrewarmCount = remember(memoryTier) {
         DeviceMemoryPolicy.resolveCoverPrewarmCount(memoryTier)
     }
+    val coverTargetSizePx = remember(memoryTier) {
+        DeviceMemoryPolicy.resolveCoverTargetSizePx(memoryTier)
+    }
     val currentCoverUrls = remember(selected) { selected?.video?.coverUrls.orEmpty() }
     val adjacentQueue = remember(
         items,
+        selectedIndex,
         selectedVideoId,
         url,
         settings.quality,
@@ -161,11 +167,10 @@ internal fun VideoPlayerScreen(
     ) {
         val currentUrl = url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
             ?: return@remember emptyList()
-        val index = items.indexOfFirst { it.videoId == selectedVideoId }
         val currentMime = MediaTypeResolver.inferFromUri(currentUrl.toUri())?.mimeType
         PlaybackPlaylistPlanner.buildAdjacentWindow(
             items = items,
-            selectedIndex = index,
+            selectedIndex = selectedIndex,
             activeMediaId = selectedVideoId,
             activeUrl = currentUrl,
             activeMimeType = currentMime,
@@ -187,17 +192,16 @@ internal fun VideoPlayerScreen(
             )
         }.items
     }
-    LaunchedEffect(items, selectedVideoId, context, coverPrewarmCount) {
-        val index = items.indexOfFirst { it.videoId == selectedVideoId }
-        if (index < 0 || coverPrewarmCount <= 0) return@LaunchedEffect
+    LaunchedEffect(items, selectedIndex, context, coverPrewarmCount, coverTargetSizePx) {
+        if (selectedIndex < 0 || coverPrewarmCount <= 0) return@LaunchedEffect
         delay(COVER_PREWARM_DELAY_MILLIS)
         val imageLoader = context.imageLoader
-        items.drop(index + 1).take(coverPrewarmCount).forEach { neighbor ->
+        items.drop(selectedIndex + 1).take(coverPrewarmCount).forEach { neighbor ->
             val coverUrl = neighbor.video?.coverUrls?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
             imageLoader.enqueue(
                 ImageRequest.Builder(context)
                     .data(coverUrl)
-                    .size(PLAYER_COVER_TARGET_SIZE.first, PLAYER_COVER_TARGET_SIZE.second)
+                    .size(coverTargetSizePx.first, coverTargetSizePx.second)
                     .precision(Precision.INEXACT)
                     .build(),
             )
@@ -282,6 +286,7 @@ internal fun VideoPlayerScreen(
         candidateCodecs = candidateCodecs,
         emptyUrlMessage = emptyUrlMessage,
         coverUrls = currentCoverUrls,
+        coverTargetSizePx = coverTargetSizePx,
         adjacentQueue = adjacentQueue,
         allowBackClose = allowBackClose,
         onExitApp = onExitApp,

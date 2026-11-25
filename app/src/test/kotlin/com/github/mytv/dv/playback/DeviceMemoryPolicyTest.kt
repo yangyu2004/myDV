@@ -51,6 +51,7 @@ class DeviceMemoryPolicyTest {
 
         assertEquals(0 to 1, DeviceMemoryPolicy.resolvePlaylistWindowBounds(tier))
         assertEquals(1, DeviceMemoryPolicy.resolveCoverPrewarmCount(tier))
+        assertEquals(640 to 360, DeviceMemoryPolicy.resolveCoverTargetSizePx(tier))
 
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(projectorSnapshot)
         assertEquals(1, preloadConfig.threadCount)
@@ -125,6 +126,7 @@ class DeviceMemoryPolicyTest {
 
         assertEquals(1 to 2, DeviceMemoryPolicy.resolvePlaylistWindowBounds(tier))
         assertEquals(2, DeviceMemoryPolicy.resolveCoverPrewarmCount(tier))
+        assertEquals(800 to 450, DeviceMemoryPolicy.resolveCoverTargetSizePx(tier))
 
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(snapshot)
         assertEquals(2, preloadConfig.threadCount)
@@ -198,6 +200,7 @@ class DeviceMemoryPolicyTest {
 
         assertEquals(1 to 2, DeviceMemoryPolicy.resolvePlaylistWindowBounds(tier))
         assertEquals(3, DeviceMemoryPolicy.resolveCoverPrewarmCount(tier))
+        assertEquals(960 to 540, DeviceMemoryPolicy.resolveCoverTargetSizePx(tier))
 
         val preloadConfig = DeviceMemoryPolicy.resolvePreloadConfig(snapshot)
         assertEquals(2, preloadConfig.threadCount)

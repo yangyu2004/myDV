@@ -213,6 +213,7 @@ internal fun MediaPlaybackScreen(
     candidateCodecs: Map<String, StreamCodec> = emptyMap(),
     emptyUrlMessage: String? = null,
     coverUrls: List<String> = emptyList(),
+    coverTargetSizePx: Pair<Int, Int> = PLAYER_COVER_TARGET_SIZE,
     adjacentQueue: List<QueuedMediaItem> = emptyList(),
     allowBackClose: Boolean = true,
     onExitApp: (() -> Unit)? = null,
@@ -1141,7 +1142,8 @@ internal fun MediaPlaybackScreen(
                 FallbackAsyncImage(
                     urls = coverUrls,
                     contentScale = ContentScale.Fit,
-                    targetSizePx = PLAYER_COVER_TARGET_SIZE,
+                    targetSizePx = coverTargetSizePx,
+                    disableCrossfade = true,
                     modifier = Modifier.fillMaxSize(),
                     onAllFailed = { coverFailed = true },
                 )

@@ -32,6 +32,11 @@ class VideoPreloader(
     )
 
     private val executor = Executors.newFixedThreadPool(config.threadCount.coerceAtLeast(1))
+    // Reusable per-worker copy buffer avoids allocating a fresh 128 KB LOS ByteArray
+    // inside Media3's CacheWriter on every single preloaded video (API 1 compatible for minSdk 23).
+    private val workerCopyBuffer = object : ThreadLocal<ByteArray>() {
+        override fun initialValue(): ByteArray = ByteArray(PRELOAD_COPY_BUFFER_BYTES)
+    }
 
     init {
         register(this)
@@ -135,7 +140,7 @@ class VideoPreloader(
                         val writer = CacheWriter(
                             source,
                             DataSpec.Builder().setUri(uri).setLength(remainingBytes).build(),
-                            null,
+                            workerCopyBuffer.get(),
                             null,
                         )
                         cancelOperation.set(writer::cancel)
@@ -187,6 +192,7 @@ class VideoPreloader(
     internal companion object {
         const val DEFAULT_WINDOW_SIZE = 10
         const val DEFAULT_PRELOAD_BYTES = 2L * 1024 * 1024
+        private const val PRELOAD_COPY_BUFFER_BYTES = 64 * 1024
 
         private val activeInstances = Collections.newSetFromMap(WeakHashMap<VideoPreloader, Boolean>())
 

@@ -306,6 +306,7 @@ internal fun FallbackAsyncImage(
     contentScale: ContentScale = ContentScale.Crop,
     circleCrop: Boolean = false,
     targetSizePx: Pair<Int, Int>? = null,
+    disableCrossfade: Boolean = false,
     onAllFailed: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -313,7 +314,7 @@ internal fun FallbackAsyncImage(
     if (candidates.isEmpty()) return
     var candidateIndex by remember(candidates) { mutableIntStateOf(0) }
     val activeUrl = candidates.getOrNull(candidateIndex) ?: return
-    val request = remember(context, activeUrl, circleCrop, targetSizePx) {
+    val request = remember(context, activeUrl, circleCrop, targetSizePx, disableCrossfade) {
         ImageRequest.Builder(context)
             .data(activeUrl)
             .apply {
@@ -323,6 +324,9 @@ internal fun FallbackAsyncImage(
                 if (targetSizePx != null) {
                     size(targetSizePx.first, targetSizePx.second)
                     precision(Precision.INEXACT)
+                }
+                if (disableCrossfade) {
+                    crossfade(false)
                 }
             }
             .build()
@@ -349,8 +353,13 @@ internal fun TvUserAvatar(
     size: Dp,
     modifier: Modifier = Modifier,
     isHighlighted: Boolean = false,
+    disableCrossfade: Boolean = false,
 ) {
     val initial = nickname.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "D"
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val targetPx = remember(size, density) {
+        with(density) { size.roundToPx().coerceIn(48, 256) }
+    }
     val borderColor = if (isHighlighted) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -384,9 +393,13 @@ internal fun TvUserAvatar(
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
             )
+            // Bound decode resolution to actual avatar pixel size and rely on GPU CircleShape clip
+            // instead of software CircleCropTransformation (which forces full-res ARGB_8888 copies).
             FallbackAsyncImage(
                 urls = avatarUrls,
-                circleCrop = true,
+                circleCrop = false,
+                targetSizePx = targetPx to targetPx,
+                disableCrossfade = disableCrossfade,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape),

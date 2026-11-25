@@ -38,6 +38,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.Callable
+import java.util.concurrent.Delayed
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -133,6 +138,76 @@ class SettingsAndStorageResilienceTest {
         assertEquals(6L, decoded.coldStartOffset)
         assertEquals(false, decoded.watchedIds.contains("vid_1"))
         assertEquals(true, decoded.watchedIds.contains("vid_1050"))
+    }
+
+    @Test fun recommendationHistoryStoreCachesInMemoryAndCoalescesDiskPersistence() {
+        val backingPrefs = MapSharedPreferences()
+        val store = PreferencesRecommendationHistoryStore(
+            preferencesProvider = { backingPrefs },
+            persistDelayMillis = 60_000L,
+        )
+        // Multiple rapid swipes update in-memory state immediately without blocking on disk writes.
+        store.recordWatched("user_1", "v100")
+        store.recordWatched("user_1", "v101")
+        store.recordWatched("user_1", "v102")
+        val inMemory = store.read("user_1")
+        assertEquals(setOf("v100", "v101", "v102"), inMemory.watchedIds)
+        assertEquals(InMemoryRecommendationHistoryStore.COLD_START_STEP, inMemory.coldStartOffset)
+        // Disk not yet spammed during rapid swiping.
+        assertNull(backingPrefs.getString("watched_user_1", null))
+
+        // Explicit flush persists the coalesced snapshot once.
+        store.flushPendingWrites()
+        val rawPersisted = backingPrefs.getString("watched_user_1", null)
+        assertNotNull(rawPersisted)
+        val reloaded = PreferencesRecommendationHistoryStore.decodeSnapshot(rawPersisted!!)
+        assertEquals(setOf("v100", "v101", "v102"), reloaded.watchedIds)
+
+        // Clear cancels pending writes and drops both RAM and disk state.
+        store.recordWatched("user_1", "v103")
+        store.clear("user_1")
+        store.flushPendingWrites()
+        assertEquals(RecommendationHistorySnapshot(), store.read("user_1"))
+        assertNull(backingPrefs.getString("watched_user_1", null))
+    }
+
+    @Test fun recommendationHistoryStorePreventsStaleOverwriteAndClearResurrection() {
+        val backingPrefs = MapSharedPreferences()
+        val manualExecutor = ManualScheduledExecutor()
+        val store = PreferencesRecommendationHistoryStore(
+            preferencesProvider = { backingPrefs },
+            persistDelayMillis = 1_500L,
+            executor = manualExecutor,
+        )
+
+        // 1. Stale task #1 runs AFTER swipe #2 scheduled task #2:
+        // task #1 must bail out and MUST NOT remove/orphan task #2 from pendingWrites.
+        store.recordWatched("user_1", "v1")
+        val task1 = manualExecutor.tasks.last()
+        store.recordWatched("user_1", "v2")
+        val task2 = manualExecutor.tasks.last()
+
+        // Simulate task1 already dequeued before swipe #2 cancelled it: run its runnable directly.
+        task1.runnable.run()
+        assertNull("Stale task #1 must not write outdated snapshot", backingPrefs.getString("watched_user_1", null))
+        assertEquals("Task #2 must remain tracked and not cancelled", false, task2.cancelled)
+
+        // 2. clear() cancels tracked task #2; even if task #2's runnable fires after clear()+read(),
+        // version mismatch blocks resurrection of cleared key on disk.
+        store.clear("user_1")
+        assertTrue("clear() must cancel still-tracked task #2", task2.cancelled)
+        assertEquals(RecommendationHistorySnapshot(), store.read("user_1"))
+        task2.runnable.run()
+        assertNull("Cleared account must not be resurrected by stale scheduled runnable", backingPrefs.getString("watched_user_1", null))
+
+        // 3. New write after clear succeeds cleanly when its matching scheduled task fires.
+        store.recordWatched("user_1", "v3")
+        val task3 = manualExecutor.tasks.last()
+        task3.runnable.run()
+        val persisted = PreferencesRecommendationHistoryStore.decodeSnapshot(
+            backingPrefs.getString("watched_user_1", "")!!,
+        )
+        assertEquals(setOf("v3"), persisted.watchedIds)
     }
 
     @Test fun tvUiFormattersRenderHumanReadableCountsAndDurations() {
@@ -382,5 +457,54 @@ class SettingsAndStorageResilienceTest {
         private companion object {
             val REMOVED = Any()
         }
+    }
+
+    private class ManualScheduledExecutor : ScheduledExecutorService {
+        data class RecordedTask(
+            val runnable: Runnable,
+            var cancelled: Boolean = false,
+        ) : ScheduledFuture<Any?> {
+            override fun cancel(mayInterruptIfRunning: Boolean): Boolean {
+                cancelled = true
+                return true
+            }
+            override fun isCancelled(): Boolean = cancelled
+            override fun isDone(): Boolean = cancelled
+            override fun get(): Any? = null
+            override fun get(timeout: Long, unit: TimeUnit): Any? = null
+            override fun getDelay(unit: TimeUnit): Long = 0L
+            override fun compareTo(other: Delayed): Int = 0
+        }
+
+        val tasks = mutableListOf<RecordedTask>()
+
+        override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): ScheduledFuture<*> =
+            RecordedTask(command).also { tasks += it }
+
+        override fun execute(command: Runnable) {
+            tasks += RecordedTask(command)
+        }
+
+        override fun <V : Any?> schedule(callable: Callable<V>, delay: Long, unit: TimeUnit): ScheduledFuture<V> =
+            throw UnsupportedOperationException()
+        override fun scheduleAtFixedRate(command: Runnable, initialDelay: Long, period: Long, unit: TimeUnit): ScheduledFuture<*> =
+            throw UnsupportedOperationException()
+        override fun scheduleWithFixedDelay(command: Runnable, initialDelay: Long, delay: Long, unit: TimeUnit): ScheduledFuture<*> =
+            throw UnsupportedOperationException()
+        override fun shutdown() = Unit
+        override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+        override fun isShutdown(): Boolean = false
+        override fun isTerminated(): Boolean = false
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+        override fun <T : Any?> submit(task: Callable<T>): java.util.concurrent.Future<T> = throw UnsupportedOperationException()
+        override fun <T : Any?> submit(task: Runnable, result: T): java.util.concurrent.Future<T> = throw UnsupportedOperationException()
+        override fun submit(task: Runnable): java.util.concurrent.Future<*> = throw UnsupportedOperationException()
+        override fun <T : Any?> invokeAll(tasks: MutableCollection<out Callable<T>>): MutableList<java.util.concurrent.Future<T>> =
+            throw UnsupportedOperationException()
+        override fun <T : Any?> invokeAll(tasks: MutableCollection<out Callable<T>>, timeout: Long, unit: TimeUnit): MutableList<java.util.concurrent.Future<T>> =
+            throw UnsupportedOperationException()
+        override fun <T : Any?> invokeAny(tasks: MutableCollection<out Callable<T>>): T = throw UnsupportedOperationException()
+        override fun <T : Any?> invokeAny(tasks: MutableCollection<out Callable<T>>, timeout: Long, unit: TimeUnit): T =
+            throw UnsupportedOperationException()
     }
 }

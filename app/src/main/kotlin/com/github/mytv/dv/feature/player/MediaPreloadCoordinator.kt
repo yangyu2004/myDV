@@ -417,15 +417,13 @@ internal class MediaPreloadCoordinator private constructor(
     }
 
     fun resume() {
-        if (released) return
+        if (released || !activeHandOffConsumed) return
         if (state.isPaused.compareAndSet(true, false) && entries.isNotEmpty()) {
             val activePrimary = primaryKey
             if (activePrimary != null && activePrimary in entries) {
                 resetPrimaryPending()
             }
-            if (activeHandOffConsumed) {
-                runCatching { preloadManager.invalidate() }
-            }
+            runCatching { preloadManager.invalidate() }
         }
     }
 

@@ -24,7 +24,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -99,6 +99,16 @@ internal object DouyinWebColors {
 
 private val DOUYIN_TOPIC_REGEX = Regex("#[^#\\s@]+#?")
 private const val SHANGHAI_ZONE_ID = "Asia/Shanghai"
+private val VIDEO_VIGNETTE_COLORS = listOf(
+    Color.Transparent,
+    Color(0x66000000),
+    Color(0xCC06080D),
+)
+private val LIVE_VIGNETTE_COLORS = listOf(
+    Color.Transparent,
+    Color(0x9905070C),
+    Color(0xE6080B12),
+)
 
 internal fun formatDouyinPublishDate(
     createdAtSeconds: Long,
@@ -285,38 +295,31 @@ internal fun BoxScope.DouyinCenterPlayTriangle(
             .align(Alignment.Center)
             .clearAndSetSemantics {},
     ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val w = this.size.width
-            val h = this.size.height
-            val cornerPx = w * 0.14f
-            val triangle = Path().apply {
-                moveTo(w * 0.22f, h * 0.12f)
-                lineTo(w * 0.88f, h * 0.50f)
-                lineTo(w * 0.22f, h * 0.88f)
-                close()
-            }
-            drawPath(
-                path = triangle,
-                color = Color.Black.copy(alpha = 0.28f),
-                style = Stroke(
-                    width = w * 0.08f,
-                    pathEffect = PathEffect.cornerPathEffect(cornerPx),
-                ),
-            )
-            drawPath(
-                path = triangle,
-                color = Color.White.copy(alpha = 0.80f),
-                style = Fill,
-            )
-            drawPath(
-                path = triangle,
-                color = Color.White.copy(alpha = 0.80f),
-                style = Stroke(
-                    width = w * 0.10f,
-                    pathEffect = PathEffect.cornerPathEffect(cornerPx),
-                ),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(size)
+                .drawWithCache {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val cornerPx = w * 0.14f
+                    val triangle = Path().apply {
+                        moveTo(w * 0.22f, h * 0.12f)
+                        lineTo(w * 0.88f, h * 0.50f)
+                        lineTo(w * 0.22f, h * 0.88f)
+                        close()
+                    }
+                    val cornerEffect = PathEffect.cornerPathEffect(cornerPx)
+                    val outerStroke = Stroke(width = w * 0.08f, pathEffect = cornerEffect)
+                    val innerStroke = Stroke(width = w * 0.10f, pathEffect = cornerEffect)
+                    val shadowColor = Color.Black.copy(alpha = 0.28f)
+                    val fillColor = Color.White.copy(alpha = 0.80f)
+                    onDrawBehind {
+                        drawPath(path = triangle, color = shadowColor, style = outerStroke)
+                        drawPath(path = triangle, color = fillColor, style = Fill)
+                        drawPath(path = triangle, color = fillColor, style = innerStroke)
+                    }
+                },
+        )
     }
 }
 
@@ -430,8 +433,8 @@ internal fun BoxScope.DouyinVideoImmersiveOverlay(
 ) {
     AnimatedVisibility(
         visible = visible && video != null,
-        enter = fadeIn(animationSpec = tween(durationMillis = 180)),
-        exit = fadeOut(animationSpec = tween(durationMillis = 360)),
+        enter = fadeIn(animationSpec = tween(durationMillis = 120)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180)),
         modifier = Modifier
             .fillMaxSize()
             .clearAndSetSemantics {},
@@ -445,6 +448,7 @@ internal fun BoxScope.DouyinVideoImmersiveOverlay(
         val highlightedDesc = remember(item.description) {
             buildDouyinDescriptionAnnotatedString(item.description.trim())
         }
+        val vignetteBrush = remember { Brush.verticalGradient(colors = VIDEO_VIGNETTE_COLORS) }
 
         Box(modifier = Modifier.fillMaxSize()) {
             // Soft bottom-left + right-edge vignette so bright scenes stay legible without boxing the video.
@@ -453,15 +457,7 @@ internal fun BoxScope.DouyinVideoImmersiveOverlay(
                     .fillMaxWidth()
                     .height(220.dp)
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0x66000000),
-                                Color(0xCC06080D),
-                            ),
-                        ),
-                    ),
+                    .background(vignetteBrush),
             )
 
             // Bottom-left Douyin Web author + date + #topic highlighted caption
@@ -539,6 +535,7 @@ internal fun BoxScope.DouyinVideoImmersiveOverlay(
                         avatarUrls = author?.avatarUrls.orEmpty(),
                         nickname = nickname,
                         size = 46.dp,
+                        disableCrossfade = true,
                         modifier = Modifier.border(1.5.dp, Color.White, CircleShape),
                     )
                     val isFollowed = author?.isFollowed == true
@@ -655,18 +652,12 @@ internal fun BoxScope.DouyinLiveBottomOverlay(
         val ownerName = room.owner?.nickname?.trim().orEmpty()
         val roomTitle = room.title.trim().ifBlank { "抖音直播间" }
 
+        val liveVignetteBrush = remember { Brush.verticalGradient(colors = LIVE_VIGNETTE_COLORS) }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0x9905070C),
-                            Color(0xE6080B12),
-                        ),
-                    ),
-                )
+                .background(liveVignetteBrush)
                 .padding(horizontal = 28.dp, vertical = 22.dp),
         ) {
             Surface(
@@ -763,35 +754,41 @@ internal fun DouyinHeartIcon(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val path = Path().apply {
-            moveTo(w * 0.50f, h * 0.88f)
-            cubicTo(
-                w * 0.14f, h * 0.63f,
-                w * 0.04f, h * 0.35f,
-                w * 0.22f, h * 0.18f,
-            )
-            cubicTo(
-                w * 0.35f, h * 0.07f,
-                w * 0.46f, h * 0.15f,
-                w * 0.50f, h * 0.26f,
-            )
-            cubicTo(
-                w * 0.54f, h * 0.15f,
-                w * 0.65f, h * 0.07f,
-                w * 0.78f, h * 0.18f,
-            )
-            cubicTo(
-                w * 0.96f, h * 0.35f,
-                w * 0.86f, h * 0.63f,
-                w * 0.50f, h * 0.88f,
-            )
-            close()
-        }
-        drawPath(path = path, color = color, style = Fill)
-    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.88f)
+                    cubicTo(
+                        w * 0.14f, h * 0.63f,
+                        w * 0.04f, h * 0.35f,
+                        w * 0.22f, h * 0.18f,
+                    )
+                    cubicTo(
+                        w * 0.35f, h * 0.07f,
+                        w * 0.46f, h * 0.15f,
+                        w * 0.50f, h * 0.26f,
+                    )
+                    cubicTo(
+                        w * 0.54f, h * 0.15f,
+                        w * 0.65f, h * 0.07f,
+                        w * 0.78f, h * 0.18f,
+                    )
+                    cubicTo(
+                        w * 0.96f, h * 0.35f,
+                        w * 0.86f, h * 0.63f,
+                        w * 0.50f, h * 0.88f,
+                    )
+                    close()
+                }
+                onDrawBehind {
+                    drawPath(path = path, color = color, style = Fill)
+                }
+            },
+    )
 }
 
 @Composable
@@ -800,28 +797,40 @@ internal fun DouyinCommentIcon(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(w * 0.10f, h * 0.14f),
-            size = Size(w * 0.80f, h * 0.62f),
-            cornerRadius = CornerRadius(w * 0.28f, w * 0.28f),
-        )
-        val tail = Path().apply {
-            moveTo(w * 0.28f, h * 0.70f)
-            lineTo(w * 0.20f, h * 0.90f)
-            lineTo(w * 0.46f, h * 0.74f)
-            close()
-        }
-        drawPath(tail, color = color, style = Fill)
-        val dotRadius = w * 0.048f
-        val dotColor = Color(0xFF1A1D26)
-        drawCircle(dotColor, radius = dotRadius, center = Offset(w * 0.34f, h * 0.45f))
-        drawCircle(dotColor, radius = dotRadius, center = Offset(w * 0.50f, h * 0.45f))
-        drawCircle(dotColor, radius = dotRadius, center = Offset(w * 0.66f, h * 0.45f))
-    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val topLeft = Offset(w * 0.10f, h * 0.14f)
+                val rectSize = Size(w * 0.80f, h * 0.62f)
+                val radius = CornerRadius(w * 0.28f, w * 0.28f)
+                val tail = Path().apply {
+                    moveTo(w * 0.28f, h * 0.70f)
+                    lineTo(w * 0.20f, h * 0.90f)
+                    lineTo(w * 0.46f, h * 0.74f)
+                    close()
+                }
+                val dotRadius = w * 0.048f
+                val dotColor = Color(0xFF1A1D26)
+                val dot1 = Offset(w * 0.34f, h * 0.45f)
+                val dot2 = Offset(w * 0.50f, h * 0.45f)
+                val dot3 = Offset(w * 0.66f, h * 0.45f)
+                onDrawBehind {
+                    drawRoundRect(
+                        color = color,
+                        topLeft = topLeft,
+                        size = rectSize,
+                        cornerRadius = radius,
+                    )
+                    drawPath(tail, color = color, style = Fill)
+                    drawCircle(dotColor, radius = dotRadius, center = dot1)
+                    drawCircle(dotColor, radius = dotRadius, center = dot2)
+                    drawCircle(dotColor, radius = dotRadius, center = dot3)
+                }
+            },
+    )
 }
 
 @Composable
@@ -830,37 +839,36 @@ internal fun DouyinStarIcon(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val cx = w * 0.5f
-        val cy = h * 0.52f
-        val outerRadius = w * 0.44f
-        val innerRadius = w * 0.21f
-        val star = Path()
-        for (i in 0 until 10) {
-            val angleDeg = -90.0 + i * 36.0
-            val rad = Math.toRadians(angleDeg)
-            val r = if (i % 2 == 0) outerRadius else innerRadius
-            val x = (cx + r * cos(rad)).toFloat()
-            val y = (cy + r * sin(rad)).toFloat()
-            if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
-        }
-        star.close()
-        drawPath(
-            path = star,
-            color = color,
-            style = Fill,
-        )
-        drawPath(
-            path = star,
-            color = color,
-            style = Stroke(
-                width = w * 0.06f,
-                pathEffect = PathEffect.cornerPathEffect(w * 0.06f),
-            ),
-        )
-    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val cx = w * 0.5f
+                val cy = h * 0.52f
+                val outerRadius = w * 0.44f
+                val innerRadius = w * 0.21f
+                val star = Path()
+                for (i in 0 until 10) {
+                    val angleDeg = -90.0 + i * 36.0
+                    val rad = Math.toRadians(angleDeg)
+                    val r = if (i % 2 == 0) outerRadius else innerRadius
+                    val x = (cx + r * cos(rad)).toFloat()
+                    val y = (cy + r * sin(rad)).toFloat()
+                    if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
+                }
+                star.close()
+                val strokeStyle = Stroke(
+                    width = w * 0.06f,
+                    pathEffect = PathEffect.cornerPathEffect(w * 0.06f),
+                )
+                onDrawBehind {
+                    drawPath(path = star, color = color, style = Fill)
+                    drawPath(path = star, color = color, style = strokeStyle)
+                }
+            },
+    )
 }
 
 @Composable
@@ -869,19 +877,29 @@ internal fun DouyinDetailMenuIcon(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = h * 0.11f
-        val ys = listOf(h * 0.26f, h * 0.50f, h * 0.74f)
-        for (y in ys) {
-            drawLine(
-                color = color,
-                start = Offset(w * 0.18f, y),
-                end = Offset(w * 0.82f, y),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val stroke = h * 0.11f
+                val x1 = w * 0.18f
+                val x2 = w * 0.82f
+                val y1 = h * 0.26f
+                val y2 = h * 0.50f
+                val y3 = h * 0.74f
+                val s1 = Offset(x1, y1)
+                val e1 = Offset(x2, y1)
+                val s2 = Offset(x1, y2)
+                val e2 = Offset(x2, y2)
+                val s3 = Offset(x1, y3)
+                val e3 = Offset(x2, y3)
+                onDrawBehind {
+                    drawLine(color = color, start = s1, end = e1, strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(color = color, start = s2, end = e2, strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(color = color, start = s3, end = e3, strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+            },
+    )
 }
