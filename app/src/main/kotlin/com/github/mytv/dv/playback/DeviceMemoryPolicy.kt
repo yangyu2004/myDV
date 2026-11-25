@@ -27,6 +27,25 @@ object DeviceMemoryPolicy {
     }
 
     /**
+     * Configuration for Media3 in-memory PreloadMediaSource demux/sample warming.
+     * Pre-demuxes upcoming VOD items without allocating a second hardware video decoder.
+     */
+    data class SourcePreloadPolicy(
+        val maxAheadItems: Int,
+        val primaryDurationMs: Long,
+        val secondaryDurationMs: Long,
+    ) {
+        companion object {
+            // Low-RAM (e.g. 2GB Hi3751V350): only +1 item, 1.5s demuxed samples (~0.6-1.2MB in shared Allocator).
+            val LOW = SourcePreloadPolicy(maxAheadItems = 1, primaryDurationMs = 1_500L, secondaryDurationMs = 0L)
+            // Mid-RAM (3-4GB): +1 loaded to 2.0s, +2 tracks-selected (0ms sample duration).
+            val MID = SourcePreloadPolicy(maxAheadItems = 2, primaryDurationMs = 2_000L, secondaryDurationMs = 0L)
+            // High-RAM (>4GB): +1 loaded to 2.5s, +2 loaded to 1.0s.
+            val HIGH = SourcePreloadPolicy(maxAheadItems = 2, primaryDurationMs = 2_500L, secondaryDurationMs = 1_000L)
+        }
+    }
+
+    /**
      * Configuration for video preloader concurrency and window capacity.
      */
     data class PreloadConfig(
@@ -231,6 +250,21 @@ object DeviceMemoryPolicy {
         MemoryTier.MID -> 2
         MemoryTier.HIGH -> 3
     }
+
+    /**
+     * Resolves the Media3 PreloadMediaSource policy (ahead count and sample load durations).
+     */
+    fun resolveSourcePreloadPolicy(tier: MemoryTier): SourcePreloadPolicy = when (tier) {
+        MemoryTier.LOW -> SourcePreloadPolicy.LOW
+        MemoryTier.MID -> SourcePreloadPolicy.MID
+        MemoryTier.HIGH -> SourcePreloadPolicy.HIGH
+    }
+
+    fun resolveSourcePreloadPolicy(snapshot: DeviceMemorySnapshot): SourcePreloadPolicy =
+        resolveSourcePreloadPolicy(resolveTier(snapshot))
+
+    fun resolveSourcePreloadPolicy(context: Context): SourcePreloadPolicy =
+        resolveSourcePreloadPolicy(resolveTier(context))
 
     /**
      * Resolves the preload policy configuration (threadCount, maxPreloadBytes, windowSize).

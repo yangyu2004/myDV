@@ -1,5 +1,7 @@
 package com.github.mytv.dv.feature.player
 
+import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -83,16 +85,16 @@ internal data class PlaybackOverlayState(
 
 private val RANGE_REJECTED_HTTP_CODES = setOf(400, 403, 405, 416, 501)
 
-// 350 ms starts "instantly" but on low-end boxes / weak networks every swipe then
-// rebuffer-stutters until the buffer catches up; ~700 ms still feels instant while
-// giving the decoder upstream slack, and 4_000 ms after rebuffer avoids repeating micro-stalls.
-private const val PLAYER_BUFFER_FOR_PLAYBACK_MS = 700
+// 250 ms starts rapidly when hitting SimpleCache or PreloadMediaSource (which already
+// holds 1.5s+ of demuxed samples), while 4_000 ms after rebuffer avoids repeating micro-stalls.
+private const val PLAYER_BUFFER_FOR_PLAYBACK_MS = 250
 private const val PLAYER_BUFFER_AFTER_REBUFFER_MS = 4_000
 private const val PLAYER_BACK_BUFFER_MS = 3_000
-private const val PRELOAD_START_MIN_BUFFER_MS = 6_000L
-private const val PRELOAD_BUFFER_WAIT_CAP_MS = 3_500L
-private const val PRELOAD_POLL_INTERVAL_MS = 250L
-private const val COVER_FADE_OUT_MILLIS = 140
+private const val PRELOAD_START_MIN_BUFFER_MS = 2_000L
+private const val PRELOAD_BUFFER_WAIT_CAP_MS = 1_000L
+private const val PRELOAD_POLL_INTERVAL_MS = 150L
+private const val SOURCE_PRELOAD_WAIT_CAP_MS = 600L
+private const val COVER_FADE_OUT_MILLIS = 80
 
 private data class PlaybackAttemptKey(
     val mediaId: String,
@@ -226,9 +228,11 @@ internal fun MediaPlaybackScreen(
     var pendingFallbackShouldPlay by remember(mediaId) { mutableStateOf<Boolean?>(null) }
     val notifiedFallbackToasts = remember(mediaId, decoderStrategy) { mutableSetOf<String>() }
 
-    val player = remember(cache, isLive, decoderStrategy, useSoftwareFallback) {
+    val hasAdjacentHandler = onAdjacent !== NoOpAdjacent
+    val playerSession = remember(cache, isLive, hasAdjacentHandler, decoderStrategy, useSoftwareFallback) {
         val dataSource = if (isLive) cache.createStreamingDataSourceFactory() else cache.createDataSourceFactory()
-        val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(context)
+        val memoryTier = DeviceMemoryPolicy.resolveTier(context)
+        val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(memoryTier)
         val targetBufferBytes = DeviceMemoryPolicy.resolveTargetBufferBytes(context)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -237,8 +241,8 @@ internal fun MediaPlaybackScreen(
                 PLAYER_BUFFER_FOR_PLAYBACK_MS,
                 PLAYER_BUFFER_AFTER_REBUFFER_MS,
             )
-            // Keep one 5s rewind step buffered while capping total heap allocation
-            // so high-bitrate long streams cannot balloon the 128 MB Dalvik heap.
+            // Keep one short rewind step buffered while capping total heap allocation
+            // so high-bitrate long streams cannot balloon memory on low-RAM projectors.
             .setBackBuffer(PLAYER_BACK_BUFFER_MS, /* retainBackBufferFromKeyframe = */ true)
             .setTargetBufferBytes(targetBufferBytes)
             .build()
@@ -249,11 +253,27 @@ internal fun MediaPlaybackScreen(
         val renderersFactory = DefaultRenderersFactory(context)
             .setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderersFactory)
-            .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .build()
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSource)
+        if (!isLive && !useSoftwareFallback && hasAdjacentHandler) {
+            MediaPreloadCoordinator.createSession(
+                context = context,
+                memoryTier = memoryTier,
+                mediaSourceFactory = mediaSourceFactory,
+                renderersFactory = renderersFactory,
+                loadControl = loadControl,
+            )
+        } else {
+            PlayerPreloadSession(
+                player = ExoPlayer.Builder(context, renderersFactory)
+                    .setLoadControl(loadControl)
+                    .setMediaSourceFactory(mediaSourceFactory)
+                    .build(),
+                coordinator = null,
+            )
+        }
     }
+    val player = playerSession.player
+    val preloadCoordinator = playerSession.coordinator
     // ON_STOP temporarily pauses the player; retain the user's intent separately.
     var resumeOnStart by remember(player) { mutableStateOf(false) }
     var isPlayerPlayWhenReady by remember(player) { mutableStateOf(true) }
@@ -357,11 +377,12 @@ internal fun MediaPlaybackScreen(
     }
 
     val isExplicitlyClosing = remember(mediaId) { ExplicitCloseFlag() }
-    val hasAdjacentHandler = onAdjacent !== NoOpAdjacent
-    var preloadResumeTick by remember(player) { mutableIntStateOf(0) }
+    var lifecycleResumeTick by remember(player) { mutableIntStateOf(0) }
     var coverFailed by remember(mediaId, coverUrls) { mutableStateOf(false) }
     val autoAdvancedRenderedMediaId = remember(player) { AtomicReference<String?>(null) }
     val failedSpeculativeQueueUrls = remember(player) { mutableSetOf<String>() }
+    val switchStartedAtMs = remember(player) { AtomicReference<Pair<PlaybackAttemptKey, Long>?>(null) }
+    val switchUsedPreload = remember(player) { AtomicReference<Pair<PlaybackAttemptKey, Boolean>?>(null) }
     val advance by rememberUpdatedState(onAdjacent)
     val currentMediaId by rememberUpdatedState(mediaId)
     val currentActiveUrl by rememberUpdatedState(activeUrl)
@@ -487,10 +508,10 @@ internal fun MediaPlaybackScreen(
             } else if (manual && activeUrl != null) {
                 error = null
                 pendingFailureError = null
-                if (hasTypeProbeFailed) {
+                if (hasTypeProbeFailed || !isLive) {
                     typeProbeAttempt++
                 } else {
-                    if (isLive && player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) {
+                    if (player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) {
                         player.seekToDefaultPosition()
                     }
                     player.prepare()
@@ -506,6 +527,7 @@ internal fun MediaPlaybackScreen(
         // Keep player access on its application looper even when the composition
         // coroutine uses a test/frame continuation interceptor rather than Main.
         withContext(Dispatchers.Main.immediate) {
+            val attemptStartElapsedMs = SystemClock.elapsedRealtime()
             val attemptKey = PlaybackAttemptKey(
                 mediaId = mediaId,
                 url = activeUrl,
@@ -517,6 +539,7 @@ internal fun MediaPlaybackScreen(
             isAudioOnlyReady = false
             val currentItem = player.currentMediaItem
             val isAlreadyAutoActive = !isLive &&
+                preloadCoordinator == null &&
                 currentItem?.mediaId == mediaId &&
                 currentItem.localConfiguration?.uri?.toString() == activeUrl &&
                 typeProbeAttempt == 0 &&
@@ -565,6 +588,10 @@ internal fun MediaPlaybackScreen(
                     return@withContext
                 }
                 player.stop()
+                switchStartedAtMs.set(null)
+                switchUsedPreload.set(null)
+                preloadCoordinator?.releaseSupersededHandOff(null)
+                preloadCoordinator?.clearPending()
                 error = emptyUrlMessage ?: if (isLive) "直播已结束或暂无可用直播流" else "此内容暂无可播放地址"
             } else {
                 val fallbackPosition = pendingFallbackPositionMs
@@ -598,6 +625,10 @@ internal fun MediaPlaybackScreen(
                         MediaTypeResolver.Resolution(isHls = false)
                     } else {
                         player.stop()
+                        switchStartedAtMs.set(null)
+                        switchUsedPreload.set(null)
+                        preloadCoordinator?.releaseSupersededHandOff(null)
+                        preloadCoordinator?.clearPending()
                         currentHandleFallbackFailure(FallbackFailureReason.OTHER, "无法读取播放地址，请重试", true)
                         return@withContext
                     }
@@ -612,38 +643,66 @@ internal fun MediaPlaybackScreen(
                     candidateIndex == 0 &&
                     !hasAutoRefreshed &&
                     typeProbeAttempt == 0
-                val (desiredIdx, desiredItems) = buildDesiredPlaylistWindow(
-                    activeMediaId = mediaId,
-                    activeUrl = activeUrl,
-                    activeMimeType = resolution.mimeType,
-                    adjacentQueue = currentAdjacentQueue,
-                    allowAdjacentQueue = allowQueue,
-                    excludedSpeculativeUrls = failedSpeculativeQueueUrls,
-                )
-                val existingTimelineIndex = if (allowQueue && position == 0L && !isSameMedia) {
-                    PlaybackPlaylistPlanner.findMatchingIndex(
-                        existing = snapshotPlayerPlaylist(player),
-                        targetMediaId = mediaId,
-                        targetUrl = activeUrl,
-                    )
-                } else {
-                    -1
-                }
                 autoAdvancedRenderedMediaId.compareAndSet(mediaId, null)
-                if (existingTimelineIndex >= 0) {
-                    if (existingTimelineIndex != player.currentMediaItemIndex) {
-                        player.seekTo(existingTimelineIndex, position)
-                    } else if (position > 0L) {
-                        player.seekTo(position)
+                val usedPreloadedSource: Boolean
+                if (preloadCoordinator != null) {
+                    val preloadedSource = if (allowQueue && position == 0L && !isSameMedia) {
+                        preloadCoordinator.consumePreloadedSource(mediaId = mediaId, url = activeUrl)
+                    } else {
+                        null
                     }
-                    syncPlaylistAroundCurrent(player, desiredItems, desiredIdx)
+                    if (preloadedSource != null) {
+                        usedPreloadedSource = true
+                        // Pause secondary (+2) preloading until the new video renders its first frame,
+                        // without calling invalidate() before ExoPlayer consumes preloadingMediaPeriodAndKey.
+                        preloadCoordinator.suspendPendingForSwitch()
+                        player.setMediaSource(preloadedSource, 0L)
+                        preloadCoordinator.releaseSupersededHandOff(preloadedSource.mediaItem)
+                    } else {
+                        usedPreloadedSource = false
+                        val activeItem = QueuedMediaItem(mediaId, activeUrl, resolution.mimeType).toMediaItem()
+                        player.setMediaItem(activeItem, position)
+                        preloadCoordinator.releaseSupersededHandOff(null)
+                        // Release stale preloads immediately so cold/backward/resume switches keep the
+                        // full playback looper and shared Allocator budget dedicated to first-frame startup.
+                        preloadCoordinator.clearPending()
+                    }
                 } else {
-                    player.setMediaItems(
-                        desiredItems.map { it.toMediaItem() },
-                        desiredIdx,
-                        position,
+                    usedPreloadedSource = false
+                    val (desiredIdx, desiredItems) = buildDesiredPlaylistWindow(
+                        activeMediaId = mediaId,
+                        activeUrl = activeUrl,
+                        activeMimeType = resolution.mimeType,
+                        adjacentQueue = currentAdjacentQueue,
+                        allowAdjacentQueue = allowQueue,
+                        excludedSpeculativeUrls = failedSpeculativeQueueUrls,
                     )
+                    val existingTimelineIndex = if (allowQueue && position == 0L && !isSameMedia) {
+                        PlaybackPlaylistPlanner.findMatchingIndex(
+                            existing = snapshotPlayerPlaylist(player),
+                            targetMediaId = mediaId,
+                            targetUrl = activeUrl,
+                        )
+                    } else {
+                        -1
+                    }
+                    if (existingTimelineIndex >= 0) {
+                        if (existingTimelineIndex != player.currentMediaItemIndex) {
+                            player.seekTo(existingTimelineIndex, position)
+                        } else if (position > 0L) {
+                            player.seekTo(position)
+                        }
+                        syncPlaylistAroundCurrent(player, desiredItems, desiredIdx)
+                    } else {
+                        player.setMediaItems(
+                            desiredItems.map { it.toMediaItem() },
+                            desiredIdx,
+                            position,
+                        )
+                    }
                 }
+                switchStartedAtMs.set(attemptKey to attemptStartElapsedMs)
+                switchUsedPreload.set(attemptKey to usedPreloadedSource)
                 player.prepare()
                 preparedAttemptKey = attemptKey
                 player.playWhenReady = effectivePlayWhenReady
@@ -658,6 +717,7 @@ internal fun MediaPlaybackScreen(
         mediaId,
         activeUrl,
         player,
+        preloadCoordinator,
         isLive,
         useSoftwareFallback,
         candidateIndex,
@@ -665,19 +725,44 @@ internal fun MediaPlaybackScreen(
         hasAutoRefreshed,
         hasAdjacentHandler,
         isAttemptPrepared,
+        hasRenderedFirstFrame,
+        error,
+        lifecycleResumeTick,
     ) {
+        val coordinator = preloadCoordinator
         if (
-            !isAttemptPrepared ||
             isLive ||
             !hasAdjacentHandler ||
             useSoftwareFallback ||
             candidateIndex != 0 ||
             hasAutoRefreshed ||
-            typeProbeAttempt != 0
+            typeProbeAttempt != 0 ||
+            error != null
         ) {
+            if (coordinator != null) {
+                withContext(Dispatchers.Main.immediate) {
+                    coordinator.clearPending()
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (!isAttemptPrepared || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             return@LaunchedEffect
         }
         val activeTargetUrl = activeUrl ?: return@LaunchedEffect
+        if (coordinator != null) {
+            if (!hasRenderedFirstFrame) return@LaunchedEffect
+            withContext(Dispatchers.Main.immediate) {
+                val upcoming = MediaPreloadPlanner.extractUpcomingItems(
+                    adjacentQueue = adjacentQueue,
+                    activeMediaId = mediaId,
+                    excludedUrls = failedSpeculativeQueueUrls,
+                    maxAheadItems = coordinator.maxAheadItems,
+                )
+                coordinator.syncUpcoming(upcoming)
+            }
+            return@LaunchedEffect
+        }
         withContext(Dispatchers.Main.immediate) {
             val currentItem = player.currentMediaItem ?: return@withContext
             if (currentItem.mediaId != mediaId || currentItem.localConfiguration?.uri?.toString() != activeTargetUrl) {
@@ -761,13 +846,19 @@ internal fun MediaPlaybackScreen(
         preloadUrls,
         preloadQuality,
         preloader,
+        preloadCoordinator,
         isLive,
         hasRenderedFirstFrame,
         error,
-        preloadResumeTick,
+        candidateIndex,
+        hasAutoRefreshed,
+        typeProbeAttempt,
+        useSoftwareFallback,
+        lifecycleResumeTick,
     ) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
-        if (preloadUrls.isEmpty() || error != null) return@LaunchedEffect
+        if (preloadUrls.isEmpty() || preloadUrls.all { it.isBlank() } || error != null) return@LaunchedEffect
+        var orderedUrls = preloadUrls
         if (!isLive) {
             if (!hasRenderedFirstFrame) return@LaunchedEffect
             withContext(Dispatchers.Main.immediate) {
@@ -778,9 +869,22 @@ internal fun MediaPlaybackScreen(
                     delay(PRELOAD_POLL_INTERVAL_MS)
                     waitedMs += PRELOAD_POLL_INTERVAL_MS
                 }
+                val coordinator = preloadCoordinator
+                val canCoordinatePrimary = coordinator != null &&
+                    candidateIndex == 0 &&
+                    !hasAutoRefreshed &&
+                    typeProbeAttempt == 0 &&
+                    !useSoftwareFallback
+                if (canCoordinatePrimary) {
+                    coordinator!!.awaitPrimarySettled(SOURCE_PRELOAD_WAIT_CAP_MS)
+                    orderedUrls = MediaPreloadPlanner.orderDiskPreloadUrls(
+                        preloadUrls = preloadUrls,
+                        primaryPreloadUrl = coordinator.currentPrimaryUrl(),
+                    )
+                }
             }
         }
-        preloader.preload(preloadUrls, preloadQuality)
+        preloader.preload(orderedUrls, preloadQuality)
     }
     DisposableEffect(preloader) {
         onDispose {
@@ -830,6 +934,8 @@ internal fun MediaPlaybackScreen(
                     player.seekToDefaultPosition()
                     player.prepare()
                 } else {
+                    switchStartedAtMs.set(null)
+                    switchUsedPreload.set(null)
                     val failureReason = if (FirstFrameFallbackController.isDecoderPlaybackException(exception)) {
                         FallbackFailureReason.DECODER_ERROR
                     } else {
@@ -872,6 +978,24 @@ internal fun MediaPlaybackScreen(
                 val activeAttempt = latestAttemptKey
                 if (currentId == null || currentId == activeAttempt.mediaId) {
                     renderedAttemptKey = activeAttempt
+                    preloadCoordinator?.markActiveHandOffConsumed()
+                    val started = switchStartedAtMs.get()
+                    if (started != null && started.first == activeAttempt && switchStartedAtMs.compareAndSet(started, null)) {
+                        val preloaded = switchUsedPreload.get()
+                        val wasPreloaded = if (preloaded != null && preloaded.first == activeAttempt) {
+                            switchUsedPreload.compareAndSet(preloaded, null)
+                            preloaded.second
+                        } else {
+                            false
+                        }
+                        val elapsedMs = (SystemClock.elapsedRealtime() - started.second).coerceAtLeast(0L)
+                        runCatching {
+                            Log.i(
+                                "MyDvPlayback",
+                                "firstFrame mediaId=${activeAttempt.mediaId} preloaded=$wasPreloaded elapsedMs=$elapsedMs",
+                            )
+                        }
+                    }
                 }
             }
 
@@ -892,15 +1016,15 @@ internal fun MediaPlaybackScreen(
                 ignoreInitialStart = false
                 resumeOnStart = player.playWhenReady
                 player.pause()
+                preloadCoordinator?.pause()
                 preloader.cancel()
             } else if (event == Lifecycle.Event.ON_START) {
                 if (ignoreInitialStart) {
                     ignoreInitialStart = false
                 } else {
                     if (resumeOnStart) player.play()
-                    if (currentPreloads.isNotEmpty() && !currentPreloads.all { it.isBlank() }) {
-                        preloadResumeTick++
-                    }
+                    preloadCoordinator?.resume()
+                    lifecycleResumeTick++
                 }
             }
         }
@@ -913,6 +1037,7 @@ internal fun MediaPlaybackScreen(
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
             player.release()
+            preloadCoordinator?.release()
         }
     }
 
@@ -1088,10 +1213,10 @@ internal fun MediaPlaybackScreen(
                         refreshAttempt++
                     } else if (candidateUrls.size > 1 && candidateIndex != 0) {
                         candidateIndex = 0
-                    } else if (hasTypeProbeFailed) {
+                    } else if (hasTypeProbeFailed || !isLive) {
                         typeProbeAttempt++
                     } else {
-                        if (isLive && player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) {
+                        if (player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) {
                             player.seekToDefaultPosition()
                         }
                         player.prepare()

@@ -99,6 +99,9 @@ internal class MediaTypeResolver(private val cache: MediaCache) {
             if (normalizedHost.isNotEmpty() && isDouyinVodProgressiveHost(normalizedHost)) {
                 return Resolution(isHls = false)
             }
+            if (normalizedHost.isNotEmpty() && isDouyinPlayGateway(normalizedHost, normalizedPath)) {
+                return Resolution(isHls = false)
+            }
             return null
         }
 
@@ -107,6 +110,16 @@ internal class MediaTypeResolver(private val cache: MediaCache) {
             return DOUYIN_PROGRESSIVE_VOD_HOST_SUFFIXES.any { suffix ->
                 normalized == suffix || normalized.endsWith(".$suffix")
             }
+        }
+
+        internal fun isDouyinPlayGateway(host: String, path: String): Boolean {
+            val normalizedHost = host.trim().lowercase(Locale.ROOT)
+            val isGatewayHost = DOUYIN_PLAY_GATEWAY_HOST_SUFFIXES.any { suffix ->
+                normalizedHost == suffix || normalizedHost.endsWith(".$suffix")
+            }
+            if (!isGatewayHost) return false
+            val normalizedPath = path.trim().lowercase(Locale.ROOT)
+            return normalizedPath == "/aweme/v1/play" || normalizedPath.startsWith("/aweme/v1/play/")
         }
 
         const val HLS_TYPE = "hls"
@@ -118,6 +131,11 @@ internal class MediaTypeResolver(private val cache: MediaCache) {
             "bytevcloudcdn.com",
             "zjcdn.com",
             "volcvideo.com",
+        )
+        private val DOUYIN_PLAY_GATEWAY_HOST_SUFFIXES = listOf(
+            "douyin.com",
+            "iesdouyin.com",
+            "amemv.com",
         )
         private val HLS_CONTENT_TYPES = setOf(
             "application/vnd.apple.mpegurl",

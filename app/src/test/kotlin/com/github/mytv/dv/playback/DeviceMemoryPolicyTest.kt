@@ -56,6 +56,11 @@ class DeviceMemoryPolicyTest {
         assertEquals(1, preloadConfig.threadCount)
         assertEquals(3L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 3.0 MB
         assertEquals(2, preloadConfig.windowSize)
+
+        val sourcePreload = DeviceMemoryPolicy.resolveSourcePreloadPolicy(projectorSnapshot)
+        assertEquals(1, sourcePreload.maxAheadItems)
+        assertEquals(1_500L, sourcePreload.primaryDurationMs)
+        assertEquals(0L, sourcePreload.secondaryDurationMs)
     }
 
     @Test
@@ -125,6 +130,11 @@ class DeviceMemoryPolicyTest {
         assertEquals(2, preloadConfig.threadCount)
         assertEquals(4L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 4.0 MB
         assertEquals(3, preloadConfig.windowSize)
+
+        val sourcePreload = DeviceMemoryPolicy.resolveSourcePreloadPolicy(snapshot)
+        assertEquals(2, sourcePreload.maxAheadItems)
+        assertEquals(2_000L, sourcePreload.primaryDurationMs)
+        assertEquals(0L, sourcePreload.secondaryDurationMs)
     }
 
     @Test
@@ -193,6 +203,11 @@ class DeviceMemoryPolicyTest {
         assertEquals(2, preloadConfig.threadCount)
         assertEquals(6L * 1024L * 1024L, preloadConfig.maxPreloadBytes) // 6.0 MB
         assertEquals(5, preloadConfig.windowSize)
+
+        val sourcePreload = DeviceMemoryPolicy.resolveSourcePreloadPolicy(snapshot)
+        assertEquals(2, sourcePreload.maxAheadItems)
+        assertEquals(2_500L, sourcePreload.primaryDurationMs)
+        assertEquals(1_000L, sourcePreload.secondaryDurationMs)
     }
 
     // ------------------------------------------------------------------------

@@ -45,6 +45,39 @@ class DouyinPlayerFastStartAndOverlayTest {
         assertNotNull(vodByMimeQuery)
         assertFalse(vodByMimeQuery!!.isHls)
 
+        for (gatewayHost in listOf("www.douyin.com", "douyin.com", "www.iesdouyin.com", "aweme.snssdk.com.amemv.com")) {
+            val gatewayVod = MediaTypeResolver.inferFromHostAndQuery(
+                host = gatewayHost,
+                path = "/aweme/v1/play/",
+                mimeTypeParam = null,
+            )
+            assertNotNull("Expected fast progressive resolution for gateway $gatewayHost", gatewayVod)
+            assertFalse(gatewayVod!!.isHls)
+        }
+
+        val gatewayWithoutTrailingSlash = MediaTypeResolver.inferFromHostAndQuery(
+            host = "www.douyin.com",
+            path = "/aweme/v1/play",
+            mimeTypeParam = null,
+        )
+        assertNotNull(gatewayWithoutTrailingSlash)
+        assertFalse(gatewayWithoutTrailingSlash!!.isHls)
+
+        val gatewayHlsOverride = MediaTypeResolver.inferFromHostAndQuery(
+            host = "www.douyin.com",
+            path = "/aweme/v1/play/playlist.m3u8",
+            mimeTypeParam = null,
+        )
+        assertNotNull(gatewayHlsOverride)
+        assertTrue(gatewayHlsOverride!!.isHls)
+
+        val nonPlayDouyinPath = MediaTypeResolver.inferFromHostAndQuery(
+            host = "www.douyin.com",
+            path = "/webcast/stream",
+            mimeTypeParam = null,
+        )
+        assertNull(nonPlayDouyinPath)
+
         val liveHlsOnVodCdn = MediaTypeResolver.inferFromHostAndQuery(
             host = "live.douyinvod.com",
             path = "/live/stream-123.m3u8",

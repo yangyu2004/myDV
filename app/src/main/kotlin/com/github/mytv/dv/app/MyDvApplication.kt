@@ -22,6 +22,7 @@ import com.github.mytv.dv.data.ApplicationServices
 import com.github.mytv.dv.domain.search.SearchHistoryRepository
 import com.github.mytv.dv.feature.browser.PreferencesInteractionStateStore
 import com.github.mytv.dv.feature.browser.PreferencesRecommendationHistoryStore
+import com.github.mytv.dv.feature.player.MediaPreloadCoordinator
 import com.github.mytv.dv.feature.search.PreferencesSearchHistoryStore
 import com.github.mytv.dv.network.WebClientProfile
 import com.github.mytv.dv.playback.DeviceMemoryPolicy
@@ -73,8 +74,10 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
         val loader = ImageLoader.Builder(this)
             .okHttpClient(imageHttpClient)
             .memoryCache {
+                // Use explicit bytes derived from standard memoryClass (not largeMemoryClass)
+                // so android:largeHeap="true" does not silently double Coil's bitmap cache on 2GB TVs.
                 MemoryCache.Builder(this)
-                    .maxSizePercent(budget.memoryPercent)
+                    .maxSizeBytes(budget.memoryBytes)
                     .build()
             }
             .diskCache {
@@ -94,12 +97,13 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (shouldTrimInMemoryCaches(level)) {
-            // 1. Cancel in-flight background preloads immediately under memory pressure
+            // 1. Cancel in-flight background preloads and release pending in-memory demuxed sources
             runCatching {
                 if (_videoPreloader.isInitialized()) {
                     _videoPreloader.value.cancel()
                 }
                 VideoPreloader.cancelAll()
+                MediaPreloadCoordinator.clearAll()
             }
             // 2. Clear in-memory bitmap cache from Coil
             runCatching {
@@ -127,6 +131,7 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
                 _videoPreloader.value.cancel()
             }
             VideoPreloader.cancelAll()
+            MediaPreloadCoordinator.clearAll(clearFailures = true)
         }
         if (_mediaCache.isInitialized()) {
             runCatching { _mediaCache.value.clear() }
@@ -158,37 +163,43 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
     internal data class ImageCacheBudget(
         val memoryPercent: Double,
         val diskBytes: Long,
+        val memoryBytes: Int = DEFAULT_LOW_MEMORY_CACHE_BYTES,
     ) {
         internal companion object {
             fun resolve(
                 context: Context,
                 diskOverrideMb: Int = BuildConfig.IMAGE_CACHE_OVERRIDE_MB,
             ): ImageCacheBudget {
-                val tier = DeviceMemoryPolicy.resolveTier(context)
-                val base = when (tier) {
-                    DeviceMemoryPolicy.MemoryTier.LOW -> ImageCacheBudget(
-                        memoryPercent = LOW_MEMORY_PERCENT,
-                        diskBytes = LOW_MEMORY_DISK_BYTES,
-                    )
-                    DeviceMemoryPolicy.MemoryTier.MID -> ImageCacheBudget(
-                        memoryPercent = MID_MEMORY_PERCENT,
-                        diskBytes = MID_MEMORY_DISK_BYTES,
-                    )
-                    DeviceMemoryPolicy.MemoryTier.HIGH -> ImageCacheBudget(
-                        memoryPercent = HIGH_MEMORY_PERCENT,
-                        diskBytes = HIGH_MEMORY_DISK_BYTES,
-                    )
+                val snapshot = DeviceMemoryPolicy.readSnapshot(context)
+                val tier = DeviceMemoryPolicy.resolveTier(snapshot)
+                val (percent, diskBytes) = when (tier) {
+                    DeviceMemoryPolicy.MemoryTier.LOW -> LOW_MEMORY_PERCENT to LOW_MEMORY_DISK_BYTES
+                    DeviceMemoryPolicy.MemoryTier.MID -> MID_MEMORY_PERCENT to MID_MEMORY_DISK_BYTES
+                    DeviceMemoryPolicy.MemoryTier.HIGH -> HIGH_MEMORY_PERCENT to HIGH_MEMORY_DISK_BYTES
                 }
-                return if (diskOverrideMb > 0) {
-                    base.copy(diskBytes = diskOverrideMb.toLong() * 1024L * 1024L)
+                val standardHeapBytes = snapshot.memoryClassMb.coerceAtLeast(64).toLong() * 1024L * 1024L
+                val memoryBytes = (standardHeapBytes * percent)
+                    .toLong()
+                    .coerceIn(MIN_MEMORY_CACHE_BYTES, MAX_MEMORY_CACHE_BYTES)
+                    .toInt()
+                val resolvedDiskBytes = if (diskOverrideMb > 0) {
+                    diskOverrideMb.toLong() * 1024L * 1024L
                 } else {
-                    base
+                    diskBytes
                 }
+                return ImageCacheBudget(
+                    memoryPercent = percent,
+                    diskBytes = resolvedDiskBytes,
+                    memoryBytes = memoryBytes,
+                )
             }
 
             private const val LOW_MEMORY_PERCENT = 0.10
             private const val MID_MEMORY_PERCENT = 0.15
             private const val HIGH_MEMORY_PERCENT = 0.25
+            private const val DEFAULT_LOW_MEMORY_CACHE_BYTES = 12 * 1024 * 1024
+            private const val MIN_MEMORY_CACHE_BYTES = 8L * 1024L * 1024L
+            private const val MAX_MEMORY_CACHE_BYTES = 128L * 1024L * 1024L
             private const val LOW_MEMORY_DISK_BYTES = 64L * 1024L * 1024L
             private const val MID_MEMORY_DISK_BYTES = 96L * 1024L * 1024L
             private const val HIGH_MEMORY_DISK_BYTES = 128L * 1024L * 1024L
