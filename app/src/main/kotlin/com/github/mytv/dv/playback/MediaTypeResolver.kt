@@ -17,16 +17,23 @@ internal class MediaTypeResolver(private val cache: MediaCache) {
         val mimeType: String? get() = if (isHls) MimeTypes.APPLICATION_M3U8 else null
     }
 
-    fun resolve(uri: Uri, allowCached: Boolean = true, isCancelled: () -> Boolean = { false }): Resolution {
+    fun resolve(
+        uri: Uri,
+        allowCached: Boolean = true,
+        allowStaticInference: Boolean = true,
+        isCancelled: () -> Boolean = { false },
+    ): Resolution {
         fun checkCancellation() {
             if (isCancelled() || Thread.currentThread().isInterrupted) {
                 throw InterruptedIOException("Media type probe cancelled")
             }
         }
         checkCancellation()
-        inferFromUri(uri)?.let { return it }
-        if (allowCached) cache.readMediaType(uri.toString())?.let { return Resolution(it == HLS_TYPE) }
-        val source = if (allowCached && cache.getCachedByteCount(uri.toString()) > 0) {
+        if (allowStaticInference) {
+            inferFromUri(uri)?.let { return it }
+            if (allowCached) cache.readMediaType(uri.toString())?.let { return Resolution(it == HLS_TYPE) }
+        }
+        val source = if (allowCached && allowStaticInference && cache.getCachedByteCount(uri.toString()) > 0) {
             cache.createDataSourceFactory().createDataSource()
         } else {
             cache.createStreamingDataSourceFactory().createDataSource()
@@ -92,6 +99,9 @@ internal class MediaTypeResolver(private val cache: MediaCache) {
                 return Resolution(true)
             }
             val normalizedMime = mimeTypeParam?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (normalizedMime.contains("mpegurl") || normalizedMime.contains("m3u8")) {
+                return Resolution(isHls = true)
+            }
             if (normalizedMime.startsWith("video_")) {
                 return Resolution(isHls = false)
             }

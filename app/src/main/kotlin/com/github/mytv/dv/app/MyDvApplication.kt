@@ -94,11 +94,17 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
         return loader
     }
 
+    fun flushPendingRecommendationHistoryAsync() {
+        if (_recommendationHistory.isInitialized()) {
+            runCatching { _recommendationHistory.value.flushPendingWritesAsync() }
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && _recommendationHistory.isInitialized()) {
-            runCatching { _recommendationHistory.value.flushPendingWritesAsync() }
+        if (shouldFlushRecommendationHistory(level)) {
+            flushPendingRecommendationHistoryAsync()
         }
         if (shouldTrimInMemoryCaches(level)) {
             // 1. Cancel in-flight background preloads and release pending in-memory demuxed sources
@@ -211,6 +217,10 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
     }
 
     internal companion object {
+        @Suppress("DEPRECATION")
+        fun shouldFlushRecommendationHistory(level: Int): Boolean =
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+
         @Suppress("DEPRECATION")
         fun shouldTrimInMemoryCaches(level: Int): Boolean =
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW

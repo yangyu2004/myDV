@@ -62,30 +62,62 @@ class MediaPreloadCoordinatorTest {
     }
 
     @Test
-    fun orderDiskPreloadUrlsPrioritizesNextTwoWhileKeepingNextOneInWindow() {
+    fun orderDiskPreloadUrlsExcludesManagedSourcesToPreventSimpleCacheWriteLockContention() {
         val urls = listOf(
             "https://www.douyin.com/aweme/v1/play/?video_id=1&sign=abc",
             "https://www.douyin.com/aweme/v1/play/?video_id=2&sign=def",
             "https://www.douyin.com/aweme/v1/play/?video_id=3&sign=ghi",
         )
-        val ordered = MediaPreloadPlanner.orderDiskPreloadUrls(
+        // Low-RAM tier (+1 managed): +1 (even with rotated signing query) is excluded so VideoPreloader warms +2/+3.
+        val lowFiltered = MediaPreloadPlanner.orderDiskPreloadUrls(
             preloadUrls = urls,
             primaryPreloadUrl = "https://www.douyin.com/aweme/v1/play/?video_id=1&sign=rotated",
         )
         assertEquals(
             listOf(
                 "https://www.douyin.com/aweme/v1/play/?video_id=2&sign=def",
-                "https://www.douyin.com/aweme/v1/play/?video_id=1&sign=abc",
                 "https://www.douyin.com/aweme/v1/play/?video_id=3&sign=ghi",
             ),
-            ordered,
+            lowFiltered,
         )
 
-        // Single-item list stays intact so +1 still tops up when preloadCount == 1.
+        // Single-item list where +1 is managed yields emptyList so VideoPreloader does not block on +1's cache lock.
         assertEquals(
-            listOf(urls[0]),
+            emptyList<String>(),
             MediaPreloadPlanner.orderDiskPreloadUrls(listOf(urls[0]), urls[0]),
         )
+
+        // MID/HIGH tier (+1 and +2 both managed): excludes both so VideoPreloader warms +3 without lock contention.
+        assertEquals(
+            listOf(urls[2]),
+            MediaPreloadPlanner.orderDiskPreloadUrls(
+                preloadUrls = urls,
+                managedUrls = listOf(urls[0], urls[1]),
+            ),
+        )
+
+        // When primary source preload fails/is absent, VideoPreloader keeps all URLs as fallback.
+        assertEquals(
+            urls,
+            MediaPreloadPlanner.orderDiskPreloadUrls(urls, primaryPreloadUrl = null),
+        )
+    }
+
+    @Test
+    fun bufferForPlaybackSeparatesLiveCushionFromVodFastStart() {
+        assertEquals(VOD_BUFFER_FOR_PLAYBACK_MS, resolveBufferForPlaybackMs(isLive = false))
+        assertEquals(LIVE_BUFFER_FOR_PLAYBACK_MS, resolveBufferForPlaybackMs(isLive = true))
+        assertTrue(LIVE_BUFFER_FOR_PLAYBACK_MS > VOD_BUFFER_FOR_PLAYBACK_MS)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun recommendationHistoryFlushThresholdCoversRunningLowAndBackground() {
+        assertFalse(MyDvApplication.shouldFlushRecommendationHistory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
+        assertTrue(MyDvApplication.shouldFlushRecommendationHistory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
+        assertTrue(MyDvApplication.shouldFlushRecommendationHistory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
+        assertTrue(MyDvApplication.shouldFlushRecommendationHistory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
+        assertTrue(MyDvApplication.shouldFlushRecommendationHistory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
     }
 
     @Test

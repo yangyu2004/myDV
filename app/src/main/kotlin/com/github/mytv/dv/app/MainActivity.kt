@@ -81,6 +81,11 @@ import com.github.mytv.dv.feature.settings.PlaybackSettingsStore
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        super.onStop()
+        (application as? MyDvApplication)?.flushPendingRecommendationHistoryAsync()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val application = application as MyDvApplication

@@ -113,30 +113,32 @@ internal object MediaPreloadPlanner {
     }
 
     /**
-     * Places the item handled by [DefaultPreloadManager] (+1) right after the immediate
-     * next disk target (+2) so +2 warms onto SimpleCache first while +1 stays inside
-     * the Low-RAM `windowSize = 2` budget to top up to 3 MB without lock contention.
+     * Filters out upcoming items actively managed by [DefaultPreloadManager] so
+     * [VideoPreloader] never contends on `SimpleCache`'s exclusive `[0, 5 MB)` write lock
+     * while a paused `ProgressiveMediaPeriod` keeps its `CacheDataSource` open after
+     * reaching `STAGE_LOADED_FOR_DURATION_MS` or `STAGE_TRACKS_SELECTED`.
      */
     fun orderDiskPreloadUrls(
         preloadUrls: List<String>,
         primaryPreloadUrl: String?,
+    ): List<String> = orderDiskPreloadUrls(
+        preloadUrls = preloadUrls,
+        managedUrls = listOfNotNull(primaryPreloadUrl?.takeIf { it.isNotBlank() }),
+    )
+
+    fun orderDiskPreloadUrls(
+        preloadUrls: List<String>,
+        managedUrls: Collection<String>,
     ): List<String> {
-        if (primaryPreloadUrl.isNullOrBlank() || preloadUrls.size <= 1) return preloadUrls
-        val primaryNormalized = MediaCache.normalizeCacheKey(primaryPreloadUrl)
-        val primaryMatches = mutableListOf<String>()
-        val others = mutableListOf<String>()
-        for (url in preloadUrls) {
-            if (MediaCache.normalizeCacheKey(url) == primaryNormalized) {
-                primaryMatches += url
-            } else {
-                others += url
-            }
-        }
-        if (primaryMatches.isEmpty() || others.isEmpty()) return preloadUrls
-        return buildList(preloadUrls.size) {
-            add(others.first())
-            addAll(primaryMatches)
-            addAll(others.drop(1))
+        if (preloadUrls.isEmpty() || managedUrls.isEmpty()) return preloadUrls
+        val managedNormalized = managedUrls
+            .asSequence()
+            .filter { it.isNotBlank() }
+            .map { MediaCache.normalizeCacheKey(it) }
+            .toHashSet()
+        if (managedNormalized.isEmpty()) return preloadUrls
+        return preloadUrls.filter { url ->
+            MediaCache.normalizeCacheKey(url) !in managedNormalized
         }
     }
 
@@ -236,7 +238,14 @@ internal class MediaPreloadCoordinator private constructor(
                 state.rankToAheadOffset.remove(entry.rank)
                 mediaItemToKey.remove(entry.mediaItem)
                 if (activeHandedOffItem != entry.mediaItem) {
-                    runCatching { preloadManager.remove(entry.mediaItem) }
+                    val itemToRemove = entry.mediaItem
+                    // Defer removal out of PreloadManagerListener.onError to avoid re-entrantly
+                    // mutating BasePreloadManager's priority queue while it dispatches errors.
+                    mainHandler.post {
+                        if (!released && activeHandedOffItem != itemToRemove) {
+                            runCatching { preloadManager.remove(itemToRemove) }
+                        }
+                    }
                 }
             }
             if (key == primaryKey) {
@@ -262,6 +271,8 @@ internal class MediaPreloadCoordinator private constructor(
     }
 
     fun currentPrimaryUrl(): String? = primaryKey?.takeIf { it in entries }?.url
+
+    fun currentManagedUrls(): Set<String> = entries.keys.mapTo(HashSet(entries.size)) { it.url }
 
     /**
      * Pauses speculative preloading of secondary items during a preloaded switch WITHOUT calling
@@ -390,7 +401,11 @@ internal class MediaPreloadCoordinator private constructor(
             primaryKey = null
             markPrimarySettled()
         }
-        return runCatching { preloadManager.getMediaSource(entry.mediaItem) }.getOrNull()
+        val source = runCatching { preloadManager.getMediaSource(entry.mediaItem) }.getOrNull()
+        if (source == null) {
+            runCatching { preloadManager.remove(entry.mediaItem) }
+        }
+        return source
     }
 
     /**

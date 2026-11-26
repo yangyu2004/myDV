@@ -85,9 +85,13 @@ internal data class PlaybackOverlayState(
 
 private val RANGE_REJECTED_HTTP_CODES = setOf(400, 403, 405, 416, 501)
 
-// 250 ms starts rapidly when hitting SimpleCache or PreloadMediaSource (which already
-// holds 1.5s+ of demuxed samples), while 4_000 ms after rebuffer avoids repeating micro-stalls.
-private const val PLAYER_BUFFER_FOR_PLAYBACK_MS = 250
+// 250 ms starts VOD rapidly when hitting SimpleCache or PreloadMediaSource (which already
+// holds 1.5s+ of demuxed samples), while live streams keep a 700 ms cushion against jitter
+// and 4_000 ms after rebuffer avoids repeating micro-stalls.
+internal const val VOD_BUFFER_FOR_PLAYBACK_MS = 250
+internal const val LIVE_BUFFER_FOR_PLAYBACK_MS = 700
+internal fun resolveBufferForPlaybackMs(isLive: Boolean): Int =
+    if (isLive) LIVE_BUFFER_FOR_PLAYBACK_MS else VOD_BUFFER_FOR_PLAYBACK_MS
 private const val PLAYER_BUFFER_AFTER_REBUFFER_MS = 4_000
 private const val PLAYER_BACK_BUFFER_MS = 3_000
 private const val PRELOAD_START_MIN_BUFFER_MS = 2_000L
@@ -239,7 +243,7 @@ internal fun MediaPlaybackScreen(
             .setBufferDurationsMs(
                 minBufferMs,
                 maxBufferMs,
-                PLAYER_BUFFER_FOR_PLAYBACK_MS,
+                resolveBufferForPlaybackMs(isLive),
                 PLAYER_BUFFER_AFTER_REBUFFER_MS,
             )
             // Keep one short rewind step buffered while capping total heap allocation
@@ -281,8 +285,8 @@ internal fun MediaPlaybackScreen(
     var playerPlaybackState by remember(player) { mutableIntStateOf(Player.STATE_IDLE) }
     var renderedAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
     var preparedAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
+    var audioOnlyAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
     var recoveredLiveWindowUrl by remember(player) { mutableStateOf<String?>(null) }
-    var isAudioOnlyReady by remember(player) { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
 
     val captureCheckpoint = {
@@ -347,8 +351,15 @@ internal fun MediaPlaybackScreen(
         useSoftwareFallback = useSoftwareFallback,
     )
     val hasRenderedFirstFrame = renderedAttemptKey == currentAttemptKey
+    val isAudioOnlyReady = audioOnlyAttemptKey == currentAttemptKey
+    val isReadyForPreload = hasRenderedFirstFrame || isAudioOnlyReady
     val isAttemptPrepared = preparedAttemptKey == currentAttemptKey
     val latestAttemptKey by rememberUpdatedState(currentAttemptKey)
+    LaunchedEffect(isReadyForPreload, error, preloadCoordinator) {
+        if (isReadyForPreload || error != null) {
+            preloadCoordinator?.markActiveHandOffConsumed()
+        }
+    }
     var isMenuVisible by remember { mutableStateOf(false) }
     var playerView by remember { mutableStateOf<RemotePlayerView?>(null) }
     var seekPreview by remember(mediaId) { mutableStateOf(SeekPreviewState()) }
@@ -456,6 +467,7 @@ internal fun MediaPlaybackScreen(
             }
             else -> {
                 hasTypeProbeFailed = fromTypeProbe
+                preloadCoordinator?.markActiveHandOffConsumed()
                 error = decision.terminalHint ?: failureMessage
             }
         }
@@ -537,7 +549,9 @@ internal fun MediaPlaybackScreen(
             )
             error = null
             hasTypeProbeFailed = false
-            isAudioOnlyReady = false
+            if (audioOnlyAttemptKey == attemptKey) {
+                audioOnlyAttemptKey = null
+            }
             val currentItem = player.currentMediaItem
             val isAlreadyAutoActive = !isLive &&
                 preloadCoordinator == null &&
@@ -573,7 +587,11 @@ internal fun MediaPlaybackScreen(
                 )
                 syncPlaylistAroundCurrent(player, desiredItems, desiredIdx)
                 playerPlaybackState = player.playbackState
-                isAudioOnlyReady = computeAudioOnlyReady(player)
+                if (computeAudioOnlyReady(player)) {
+                    audioOnlyAttemptKey = attemptKey
+                } else if (audioOnlyAttemptKey == attemptKey) {
+                    audioOnlyAttemptKey = null
+                }
                 return@withContext
             }
 
@@ -613,10 +631,16 @@ internal fun MediaPlaybackScreen(
                 pendingFallbackPositionMs = null
                 pendingFallbackShouldPlay = null
                 val uri = activeUrl.toUri()
+                val allowStaticTypeInference = typeProbeAttempt == 0
                 val resolution = try {
-                    MediaTypeResolver.inferFromUri(uri) ?: runInterruptible(Dispatchers.IO) {
-                        MediaTypeResolver(cache).resolve(uri, allowCached = !isLive)
-                    }
+                    (if (allowStaticTypeInference) MediaTypeResolver.inferFromUri(uri) else null)
+                        ?: runInterruptible(Dispatchers.IO) {
+                            MediaTypeResolver(cache).resolve(
+                                uri,
+                                allowCached = !isLive,
+                                allowStaticInference = allowStaticTypeInference,
+                            )
+                        }
                 } catch (probeError: IOException) {
                     // HTTP reads may report interruption as IOException. A superseded
                     // request must not stop the player already prepared by the new effect.
@@ -708,7 +732,12 @@ internal fun MediaPlaybackScreen(
                 preparedAttemptKey = attemptKey
                 player.playWhenReady = effectivePlayWhenReady
                 playerPlaybackState = player.playbackState
-                isAudioOnlyReady = computeAudioOnlyReady(player)
+                if (computeAudioOnlyReady(player)) {
+                    audioOnlyAttemptKey = attemptKey
+                    preloadCoordinator?.markActiveHandOffConsumed()
+                } else if (audioOnlyAttemptKey == attemptKey) {
+                    audioOnlyAttemptKey = null
+                }
             }
         }
     }
@@ -726,7 +755,7 @@ internal fun MediaPlaybackScreen(
         hasAutoRefreshed,
         hasAdjacentHandler,
         isAttemptPrepared,
-        hasRenderedFirstFrame,
+        isReadyForPreload,
         error,
         lifecycleResumeTick,
     ) {
@@ -752,7 +781,7 @@ internal fun MediaPlaybackScreen(
         }
         val activeTargetUrl = activeUrl ?: return@LaunchedEffect
         if (coordinator != null) {
-            if (!hasRenderedFirstFrame) return@LaunchedEffect
+            if (!isReadyForPreload) return@LaunchedEffect
             withContext(Dispatchers.Main.immediate) {
                 val upcoming = MediaPreloadPlanner.extractUpcomingItems(
                     adjacentQueue = adjacentQueue,
@@ -849,7 +878,7 @@ internal fun MediaPlaybackScreen(
         preloader,
         preloadCoordinator,
         isLive,
-        hasRenderedFirstFrame,
+        isReadyForPreload,
         error,
         candidateIndex,
         hasAutoRefreshed,
@@ -861,7 +890,7 @@ internal fun MediaPlaybackScreen(
         if (preloadUrls.isEmpty() || preloadUrls.all { it.isBlank() } || error != null) return@LaunchedEffect
         var orderedUrls = preloadUrls
         if (!isLive) {
-            if (!hasRenderedFirstFrame) return@LaunchedEffect
+            if (!isReadyForPreload) return@LaunchedEffect
             withContext(Dispatchers.Main.immediate) {
                 var waitedMs = 0L
                 while (waitedMs < PRELOAD_BUFFER_WAIT_CAP_MS) {
@@ -880,7 +909,7 @@ internal fun MediaPlaybackScreen(
                     coordinator!!.awaitPrimarySettled(SOURCE_PRELOAD_WAIT_CAP_MS)
                     orderedUrls = MediaPreloadPlanner.orderDiskPreloadUrls(
                         preloadUrls = preloadUrls,
-                        primaryPreloadUrl = coordinator.currentPrimaryUrl(),
+                        managedUrls = coordinator.currentManagedUrls(),
                     )
                 }
             }
@@ -899,6 +928,17 @@ internal fun MediaPlaybackScreen(
     DisposableEffect(player, lifecycle, preloader) {
         isPlayerPlayWhenReady = player.playWhenReady
         playerPlaybackState = player.playbackState
+        fun syncAudioOnlyState() {
+            val activeAttempt = latestAttemptKey
+            val currentId = player.currentMediaItem?.mediaId
+            if (currentId != null && currentId != activeAttempt.mediaId) return
+            if (computeAudioOnlyReady(player)) {
+                audioOnlyAttemptKey = activeAttempt
+                preloadCoordinator?.markActiveHandOffConsumed()
+            } else if (audioOnlyAttemptKey == activeAttempt) {
+                audioOnlyAttemptKey = null
+            }
+        }
         val listener = object : Player.Listener {
             override fun onPlayerError(exception: PlaybackException) {
                 if (!isLive && player.mediaItemCount > 1) {
@@ -947,7 +987,7 @@ internal fun MediaPlaybackScreen(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                isAudioOnlyReady = computeAudioOnlyReady(player)
+                syncAudioOnlyState()
                 val newId = mediaItem?.mediaId
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !isLive && hasAdjacentHandler && newId != null) {
                     autoAdvancedRenderedMediaId.set(null)
@@ -965,7 +1005,7 @@ internal fun MediaPlaybackScreen(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                isAudioOnlyReady = computeAudioOnlyReady(player)
+                syncAudioOnlyState()
             }
 
             override fun onRenderedFirstFrame() {
@@ -1006,7 +1046,7 @@ internal fun MediaPlaybackScreen(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 playerPlaybackState = playbackState
-                isAudioOnlyReady = computeAudioOnlyReady(player)
+                syncAudioOnlyState()
                 if (playbackState == Player.STATE_ENDED) advance(1)
             }
         }
@@ -1205,7 +1245,7 @@ internal fun MediaPlaybackScreen(
                     hasAttemptedSoftwareFallback = false
                     renderedAttemptKey = null
                     preparedAttemptKey = null
-                    isAudioOnlyReady = false
+                    audioOnlyAttemptKey = null
                     pendingFallbackPositionMs = null
                     pendingFallbackShouldPlay = null
                     notifiedFallbackToasts.clear()

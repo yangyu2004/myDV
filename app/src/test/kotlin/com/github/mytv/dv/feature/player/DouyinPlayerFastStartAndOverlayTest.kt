@@ -71,6 +71,22 @@ class DouyinPlayerFastStartAndOverlayTest {
         assertNotNull(gatewayHlsOverride)
         assertTrue(gatewayHlsOverride!!.isHls)
 
+        val gatewayHlsMimeQuery = MediaTypeResolver.inferFromHostAndQuery(
+            host = "www.douyin.com",
+            path = "/aweme/v1/play/",
+            mimeTypeParam = "application/vnd.apple.mpegurl",
+        )
+        assertNotNull(gatewayHlsMimeQuery)
+        assertTrue(gatewayHlsMimeQuery!!.isHls)
+
+        val vodHostHlsMimeQuery = MediaTypeResolver.inferFromHostAndQuery(
+            host = "v26-web.douyinvod.com",
+            path = "/abc/stream",
+            mimeTypeParam = "hls_m3u8",
+        )
+        assertNotNull(vodHostHlsMimeQuery)
+        assertTrue(vodHostHlsMimeQuery!!.isHls)
+
         val nonPlayDouyinPath = MediaTypeResolver.inferFromHostAndQuery(
             host = "www.douyin.com",
             path = "/webcast/stream",
