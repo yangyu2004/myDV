@@ -97,12 +97,14 @@ internal fun VideoPlayerScreen(
     }
 
     val supportsHardwareHevc = remember { DecoderCapabilityChecker.supportsHardwareHevc() }
-    val playbackPlan = remember(selected, settings.quality, settings.decoderStrategy, supportsHardwareHevc) {
+    val hardwareVideoLimits = remember { DecoderCapabilityChecker.inspectHardwareVideoLimits() }
+    val playbackPlan = remember(selected, settings.quality, settings.decoderStrategy, supportsHardwareHevc, hardwareVideoLimits) {
         selector.selectPlaybackPlan(
             item = selected,
             quality = settings.quality,
             strategy = settings.decoderStrategy,
             deviceSupportsHardwareHevc = supportsHardwareHevc,
+            hardwareVideoLimits = hardwareVideoLimits,
         )
     }
     val playbackUrls = remember(playbackPlan) { playbackPlan.map { it.url } }
@@ -126,6 +128,7 @@ internal fun VideoPlayerScreen(
         settings.quality,
         settings.decoderStrategy,
         supportsHardwareHevc,
+        hardwareVideoLimits,
     ) {
         if (selectedIndex < 0 || settings.preloadCount <= 0) {
             emptyList()
@@ -138,6 +141,7 @@ internal fun VideoPlayerScreen(
                         quality = settings.quality,
                         strategy = settings.decoderStrategy,
                         deviceSupportsHardwareHevc = supportsHardwareHevc,
+                        hardwareVideoLimits = hardwareVideoLimits,
                     ).firstOrNull()
                 }
         }
@@ -162,6 +166,7 @@ internal fun VideoPlayerScreen(
         settings.quality,
         settings.decoderStrategy,
         supportsHardwareHevc,
+        hardwareVideoLimits,
         maxPastQueue,
         maxAheadQueue,
     ) {
@@ -182,6 +187,7 @@ internal fun VideoPlayerScreen(
                 quality = settings.quality,
                 strategy = settings.decoderStrategy,
                 deviceSupportsHardwareHevc = supportsHardwareHevc,
+                hardwareVideoLimits = hardwareVideoLimits,
             ).firstOrNull()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 ?: return@buildAdjacentWindow null
             val resolved = MediaTypeResolver.inferFromUri(neighborUrl.toUri()) ?: return@buildAdjacentWindow null

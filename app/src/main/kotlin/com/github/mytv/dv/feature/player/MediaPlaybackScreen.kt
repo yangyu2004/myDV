@@ -1,5 +1,7 @@
 package com.github.mytv.dv.feature.player
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -27,6 +29,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +51,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.github.mytv.dv.app.MyDvApplication
@@ -63,14 +65,18 @@ import com.github.mytv.dv.playback.DecoderCapabilityChecker
 import com.github.mytv.dv.playback.DeviceMemoryPolicy
 import com.github.mytv.dv.playback.MediaCache
 import com.github.mytv.dv.playback.MediaTypeResolver
+import com.github.mytv.dv.playback.SafeVideoRenderersFactory
 import com.github.mytv.dv.playback.VideoPreloader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 
@@ -105,7 +111,26 @@ private data class PlaybackAttemptKey(
     val url: String?,
     val probeAttempt: Int,
     val useSoftwareFallback: Boolean,
+    val recoveryGeneration: Int = 0,
 )
+
+private suspend fun probePlaybackLooperResponsive(
+    looper: Looper,
+    timeoutMs: Long,
+): Boolean {
+    if (timeoutMs <= 0L || looper == Looper.getMainLooper()) return true
+    val handler = Handler(looper)
+    val ack = CompletableDeferred<Unit>()
+    val probe = Runnable { ack.complete(Unit) }
+    if (!handler.post(probe)) {
+        return false
+    }
+    return try {
+        withTimeoutOrNull(timeoutMs) { ack.await() } != null
+    } finally {
+        handler.removeCallbacks(probe)
+    }
+}
 
 private fun computeAudioOnlyReady(player: Player): Boolean {
     if (player.playbackState != Player.STATE_READY) return false
@@ -181,10 +206,6 @@ private fun syncPlaylistAroundCurrent(
     }
 }
 
-private class ExplicitCloseFlag {
-    var value: Boolean = false
-}
-
 @UnstableApi
 @Composable
 internal fun MediaPlaybackScreen(
@@ -232,9 +253,22 @@ internal fun MediaPlaybackScreen(
     var pendingFallbackPositionMs by remember(mediaId) { mutableStateOf<Long?>(null) }
     var pendingFallbackShouldPlay by remember(mediaId) { mutableStateOf<Boolean?>(null) }
     val notifiedFallbackToasts = remember(mediaId, decoderStrategy) { mutableSetOf<String>() }
-
     val hasAdjacentHandler = onAdjacent !== NoOpAdjacent
-    val playerSession = remember(cache, isLive, hasAdjacentHandler, decoderStrategy, useSoftwareFallback) {
+    var playerRecoveryGeneration by remember(cache, isLive, hasAdjacentHandler, decoderStrategy) {
+        mutableIntStateOf(0)
+    }
+    var wedgedRecoveryCountForMedia by remember(mediaId, decoderStrategy) { mutableIntStateOf(0) }
+    var lastErrorWasWedged by remember(mediaId) { mutableStateOf(false) }
+    val wedgedPlayerRef = remember { AtomicReference<ExoPlayer?>(null) }
+
+    val playerSession = remember(
+        cache,
+        isLive,
+        hasAdjacentHandler,
+        decoderStrategy,
+        useSoftwareFallback,
+        playerRecoveryGeneration,
+    ) {
         val dataSource = if (isLive) cache.createStreamingDataSourceFactory() else cache.createDataSourceFactory()
         val memoryTier = DeviceMemoryPolicy.resolveTier(context)
         val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(memoryTier)
@@ -255,7 +289,11 @@ internal fun MediaPlaybackScreen(
             strategy = decoderStrategy,
             useSoftwareFallback = useSoftwareFallback,
         )
-        val renderersFactory = DefaultRenderersFactory(context)
+        val renderersFactory = SafeVideoRenderersFactory(
+            context = context,
+            strategy = decoderStrategy,
+            useSoftwareFallback = useSoftwareFallback,
+        )
             .setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSource)
@@ -272,12 +310,15 @@ internal fun MediaPlaybackScreen(
                 player = ExoPlayer.Builder(context, renderersFactory)
                     .setLoadControl(loadControl)
                     .setMediaSourceFactory(mediaSourceFactory)
+                    .setDetachSurfaceTimeoutMs(PLAYER_DETACH_SURFACE_TIMEOUT_MS)
+                    .setReleaseTimeoutMs(PLAYER_RELEASE_TIMEOUT_MS)
                     .build(),
                 coordinator = null,
             )
         }
     }
     val player = playerSession.player
+    val latestPlayer by rememberUpdatedState(player)
     val preloadCoordinator = playerSession.coordinator
     // ON_STOP temporarily pauses the player; retain the user's intent separately.
     var resumeOnStart by remember(player) { mutableStateOf(false) }
@@ -349,6 +390,7 @@ internal fun MediaPlaybackScreen(
         url = activeUrl,
         probeAttempt = typeProbeAttempt,
         useSoftwareFallback = useSoftwareFallback,
+        recoveryGeneration = playerRecoveryGeneration,
     )
     val hasRenderedFirstFrame = renderedAttemptKey == currentAttemptKey
     val isAudioOnlyReady = audioOnlyAttemptKey == currentAttemptKey
@@ -388,8 +430,16 @@ internal fun MediaPlaybackScreen(
         }
     }
 
-    val isExplicitlyClosing = remember(mediaId) { ExplicitCloseFlag() }
+    var isExplicitlyClosing by remember { mutableStateOf(false) }
+    var isLifecycleStarted by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     var lifecycleResumeTick by remember(player) { mutableIntStateOf(0) }
+    val latestHasRenderedFirstFrame by rememberUpdatedState(hasRenderedFirstFrame)
+    val latestIsAudioOnlyReady by rememberUpdatedState(isAudioOnlyReady)
+    val latestIsAttemptPrepared by rememberUpdatedState(isAttemptPrepared)
+    val latestIsPlayerPlayWhenReady by rememberUpdatedState(isPlayerPlayWhenReady)
+    val latestError by rememberUpdatedState(error)
     var coverFailed by remember(mediaId, coverUrls) { mutableStateOf(false) }
     val autoAdvancedRenderedMediaId = remember(player) { AtomicReference<String?>(null) }
     val failedSpeculativeQueueUrls = remember(player) { mutableSetOf<String>() }
@@ -473,12 +523,68 @@ internal fun MediaPlaybackScreen(
         }
     }
 
+    fun triggerWedgedPlayerRecovery(triggerTag: String) {
+        if (
+            player !== latestPlayer ||
+            player === wedgedPlayerRef.get() ||
+            (lastErrorWasWedged && error != null) ||
+            isExplicitlyClosing ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            return
+        }
+        val decision = FirstFrameFallbackController.decideWedgedPlayerRecovery(
+            priorRecoveriesForMedia = wedgedRecoveryCountForMedia,
+            useSoftwareFallback = useSoftwareFallback,
+            strategy = decoderStrategy,
+        )
+        runCatching {
+            Log.w(
+                "MyDvPlayback",
+                "wedgedRecovery trigger=$triggerTag mediaId=$mediaId prior=$wedgedRecoveryCountForMedia " +
+                    "recreate=${decision.recreatePlayer} sw=${decision.activateSoftwareFallback}",
+            )
+        }
+        decision.toastMessage?.let { toastText ->
+            if (notifiedFallbackToasts.add(toastText)) {
+                Toast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+            }
+        }
+        if (decision.recreatePlayer) {
+            wedgedPlayerRef.set(player)
+            wedgedRecoveryCountForMedia++
+            error = null
+            lastErrorWasWedged = false
+            hasTypeProbeFailed = false
+            pendingFallbackPositionMs = if (isLive || !hasRenderedFirstFrame) {
+                0L
+            } else {
+                player.currentPosition.coerceAtLeast(0L)
+            }
+            pendingFallbackShouldPlay = if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                isPlayerPlayWhenReady
+            } else {
+                resumeOnStart
+            }
+            if (decision.activateSoftwareFallback) {
+                hasAttemptedSoftwareFallback = true
+                useSoftwareFallback = true
+            }
+            playerRecoveryGeneration++
+        } else {
+            preloadCoordinator?.markActiveHandOffConsumed()
+            lastErrorWasWedged = true
+            error = decision.terminalError ?: playbackFailureMessage()
+        }
+    }
+
     fun handleClose() {
-        isExplicitlyClosing.value = true
+        isExplicitlyClosing = true
         onClose()
     }
 
     val currentHandleFallbackFailure by rememberUpdatedState(::handleFallbackFailure)
+    val currentTriggerWedgedPlayerRecovery by rememberUpdatedState(::triggerWedgedPlayerRecovery)
     val currentPlaybackFailureMessage by rememberUpdatedState(::playbackFailureMessage)
 
     BackHandler(enabled = isMenuVisible || allowBackClose) {
@@ -546,8 +652,10 @@ internal fun MediaPlaybackScreen(
                 url = activeUrl,
                 probeAttempt = typeProbeAttempt,
                 useSoftwareFallback = useSoftwareFallback,
+                recoveryGeneration = playerRecoveryGeneration,
             )
             error = null
+            lastErrorWasWedged = false
             hasTypeProbeFailed = false
             if (audioOnlyAttemptKey == attemptKey) {
                 audioOnlyAttemptKey = null
@@ -810,6 +918,86 @@ internal fun MediaPlaybackScreen(
         }
     }
 
+    // Scoped to the ExoPlayer instance (NOT mediaId/activeUrl) so frantic remote key presses
+    // while ExoPlayer:Playback is wedged in OMX flush() cannot keep resetting the watchdog timer.
+    LaunchedEffect(player, lifecycleResumeTick) {
+        val playbackLooper = player.playbackLooper
+        if (playbackLooper == Looper.getMainLooper()) return@LaunchedEffect
+        while (true) {
+            snapshotFlow {
+                currentActiveUrl != null &&
+                    latestIsAttemptPrepared &&
+                    !latestHasRenderedFirstFrame &&
+                    !latestIsAudioOnlyReady &&
+                    latestIsPlayerPlayWhenReady &&
+                    latestError == null &&
+                    isLifecycleStarted &&
+                    !isExplicitlyClosing &&
+                    player === latestPlayer &&
+                    player !== wedgedPlayerRef.get()
+            }.first { it }
+            // Grace window so normal ~242ms transitions render before any Handler probe is posted.
+            // Do not cancel this grace window on mediaId/activeUrl switches when no frame rendered.
+            val resolvedBeforeProbe = withTimeoutOrNull(PLAYBACK_WATCHDOG_INITIAL_DELAY_MS) {
+                snapshotFlow {
+                    latestHasRenderedFirstFrame ||
+                        latestIsAudioOnlyReady ||
+                        latestError != null ||
+                        !isLifecycleStarted ||
+                        isExplicitlyClosing ||
+                        player !== latestPlayer ||
+                        player === wedgedPlayerRef.get()
+                }.first { it }
+            } != null
+            if (resolvedBeforeProbe) {
+                if (!isLifecycleStarted || isExplicitlyClosing || player !== latestPlayer || player === wedgedPlayerRef.get()) {
+                    break
+                }
+                continue
+            }
+            val responsive = probePlaybackLooperResponsive(
+                looper = playbackLooper,
+                timeoutMs = PLAYBACK_LOOPER_STALL_TIMEOUT_MS,
+            )
+            if (!responsive) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (
+                        player === latestPlayer &&
+                        player !== wedgedPlayerRef.get() &&
+                        !isExplicitlyClosing &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                        !latestHasRenderedFirstFrame &&
+                        !latestIsAudioOnlyReady &&
+                        latestError == null
+                    ) {
+                        currentTriggerWedgedPlayerRecovery("looper_watchdog")
+                    }
+                }
+                if (
+                    player !== latestPlayer ||
+                    player === wedgedPlayerRef.get() ||
+                    isExplicitlyClosing ||
+                    !isLifecycleStarted
+                ) {
+                    break
+                }
+            }
+            // Playback looper is responsive (slow network/buffering); wait until the attempt
+            // changes or resolves instead of polling continuously.
+            val observedAttempt = latestAttemptKey
+            snapshotFlow {
+                latestAttemptKey != observedAttempt ||
+                    latestHasRenderedFirstFrame ||
+                    latestIsAudioOnlyReady ||
+                    latestError != null ||
+                    !isLifecycleStarted ||
+                    isExplicitlyClosing ||
+                    player !== latestPlayer ||
+                    player === wedgedPlayerRef.get()
+            }.first { it }
+        }
+    }
+
     LaunchedEffect(
         activeUrl,
         mediaId,
@@ -821,6 +1009,8 @@ internal fun MediaPlaybackScreen(
         error,
         decoderStrategy,
         useSoftwareFallback,
+        playerRecoveryGeneration,
+        lifecycleResumeTick,
     ) {
         if (
             activeUrl == null ||
@@ -828,18 +1018,30 @@ internal fun MediaPlaybackScreen(
             hasRenderedFirstFrame ||
             !isPlayerPlayWhenReady ||
             error != null ||
+            isExplicitlyClosing ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         ) {
             return@LaunchedEffect
         }
         delay(FIRST_FRAME_TIMEOUT_MS)
+        val looperResponsive = probePlaybackLooperResponsive(
+            looper = player.playbackLooper,
+            timeoutMs = 1_500L,
+        )
         withContext(Dispatchers.Main.immediate) {
             if (
+                player !== latestPlayer ||
+                player === wedgedPlayerRef.get() ||
+                isExplicitlyClosing ||
                 hasRenderedFirstFrame ||
                 error != null ||
                 !isPlayerPlayWhenReady ||
                 !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             ) {
+                return@withContext
+            }
+            if (!looperResponsive) {
+                currentTriggerWedgedPlayerRecovery("first_frame_timeout_wedged")
                 return@withContext
             }
             val isAudioOnlyReady = player.playbackState == Player.STATE_READY &&
@@ -941,6 +1143,20 @@ internal fun MediaPlaybackScreen(
         }
         val listener = object : Player.Listener {
             override fun onPlayerError(exception: PlaybackException) {
+                if (
+                    player !== latestPlayer ||
+                    player === wedgedPlayerRef.get() ||
+                    isExplicitlyClosing ||
+                    !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                ) {
+                    return
+                }
+                if (FirstFrameFallbackController.isPlaybackTimeoutException(exception)) {
+                    switchStartedAtMs.set(null)
+                    switchUsedPreload.set(null)
+                    currentTriggerWedgedPlayerRecovery("player_timeout")
+                    return
+                }
                 if (!isLive && player.mediaItemCount > 1) {
                     val queuedUris = currentAdjacentQueue
                         .filter { it.mediaId != currentMediaId }
@@ -1052,14 +1268,17 @@ internal fun MediaPlaybackScreen(
         }
         // Avoid cancelling/restarting preload on initial mount when lifecycle is already STARTED.
         var ignoreInitialStart = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        isLifecycleStarted = ignoreInitialStart
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                isLifecycleStarted = false
                 ignoreInitialStart = false
                 resumeOnStart = player.playWhenReady
                 player.pause()
                 preloadCoordinator?.pause()
                 preloader.cancel()
             } else if (event == Lifecycle.Event.ON_START) {
+                isLifecycleStarted = true
                 if (ignoreInitialStart) {
                     ignoreInitialStart = false
                 } else {
@@ -1072,13 +1291,16 @@ internal fun MediaPlaybackScreen(
         player.addListener(listener)
         lifecycle.addObserver(observer)
         onDispose {
-            if (!isExplicitlyClosing.value) {
+            if (!isExplicitlyClosing) {
                 captureCheckpoint()?.let(saveCheckpoint)
             }
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
-            player.release()
+            if (!player.isReleased) {
+                runCatching { player.release() }
+            }
             preloadCoordinator?.release()
+            wedgedPlayerRef.compareAndSet(player, null)
         }
     }
 
@@ -1103,66 +1325,80 @@ internal fun MediaPlaybackScreen(
                 }
             },
     ) {
-        AndroidView(
-            factory = { ctx ->
-                RemotePlayerView(ctx).apply {
-                    this.player = player
-                    isLiveStream = isLive
-                    useController = !isLive
-                    this.showControllerOnConfirm = showControllerOnConfirm && !isLive
-                    allowLiveAdjacentSwitch = hasAdjacentHandler
-                    shouldAutoFocus = shouldOwnFocus
-                    onConfirmInteraction = { interactionTick++ }
-                    this.onDoubleConfirm = currentDoubleConfirm
-                    this.onLongConfirm = currentLongConfirm
-                    this.onSeekPreviewChanged = { seekPreview = it }
-                    onOpenMenu = {
-                        val override = currentMenuKeyOverride
-                        if (override != null) {
-                            override()
-                        } else {
-                            isMenuVisible = !isMenuVisible
+        key(playerRecoveryGeneration) {
+            AndroidView(
+                factory = { ctx ->
+                    RemotePlayerView(ctx).apply {
+                        this.player = player
+                        isLiveStream = isLive
+                        useController = !isLive
+                        this.showControllerOnConfirm = showControllerOnConfirm && !isLive
+                        allowLiveAdjacentSwitch = hasAdjacentHandler
+                        shouldAutoFocus = shouldOwnFocus
+                        onConfirmInteraction = { interactionTick++ }
+                        this.onDoubleConfirm = currentDoubleConfirm
+                        this.onLongConfirm = currentLongConfirm
+                        this.onSeekPreviewChanged = { seekPreview = it }
+                        onOpenMenu = {
+                            val override = currentMenuKeyOverride
+                            if (override != null) {
+                                override()
+                            } else {
+                                isMenuVisible = !isMenuVisible
+                            }
                         }
+                        onAdjacentVideo = { advance(it) }
+                        setShowFastForwardButton(!isLive)
+                        setShowRewindButton(!isLive)
+                        ensurePlayerFocus()
+                    }.also { playerView = it }
+                },
+                modifier = Modifier.fillMaxSize(),
+                update = { view ->
+                    if (view.player !== player) view.player = player
+                    view.isLiveStream = isLive
+                    if (isLive && view.useController) {
+                        view.hideController()
+                        view.useController = false
+                    } else if (!isLive && !view.useController) {
+                        view.useController = true
                     }
-                    onAdjacentVideo = { advance(it) }
-                    setShowFastForwardButton(!isLive)
-                    setShowRewindButton(!isLive)
-                    ensurePlayerFocus()
-                }.also { playerView = it }
-            },
-            modifier = Modifier.fillMaxSize(),
-            update = { view ->
-                if (view.player !== player) view.player = player
-                view.isLiveStream = isLive
-                if (isLive && view.useController) {
-                    view.hideController()
-                    view.useController = false
-                } else if (!isLive && !view.useController) {
-                    view.useController = true
-                }
-                view.showControllerOnConfirm = showControllerOnConfirm && !isLive
-                view.allowLiveAdjacentSwitch = hasAdjacentHandler
-                view.shouldAutoFocus = shouldOwnFocus
-                view.onDoubleConfirm = currentDoubleConfirm
-                view.onLongConfirm = currentLongConfirm
-                view.onSeekPreviewChanged = { seekPreview = it }
-                view.setShowFastForwardButton(!isLive)
-                view.setShowRewindButton(!isLive)
-                if (shouldOwnFocus && !view.hasFocus()) {
-                    view.ensurePlayerFocus()
-                }
-            },
-            onRelease = {
-                it.shouldAutoFocus = false
-                it.onOpenMenu = {}
-                it.onAdjacentVideo = {}
-                it.onConfirmInteraction = {}
-                it.onDoubleConfirm = null
-                it.onLongConfirm = null
-                it.onSeekPreviewChanged = {}
-                it.player = null
-            },
-        )
+                    view.showControllerOnConfirm = showControllerOnConfirm && !isLive
+                    view.allowLiveAdjacentSwitch = hasAdjacentHandler
+                    view.shouldAutoFocus = shouldOwnFocus
+                    view.onDoubleConfirm = currentDoubleConfirm
+                    view.onLongConfirm = currentLongConfirm
+                    view.onSeekPreviewChanged = { seekPreview = it }
+                    view.setShowFastForwardButton(!isLive)
+                    view.setShowRewindButton(!isLive)
+                    if (shouldOwnFocus && !view.hasFocus()) {
+                        view.ensurePlayerFocus()
+                    }
+                },
+                onRelease = {
+                    if (playerView === it) {
+                        playerView = null
+                    }
+                    it.shouldAutoFocus = false
+                    it.onOpenMenu = {}
+                    it.onAdjacentVideo = {}
+                    it.onConfirmInteraction = {}
+                    it.onDoubleConfirm = null
+                    it.onLongConfirm = null
+                    it.onSeekPreviewChanged = {}
+                    val bound = it.player
+                    if (bound is ExoPlayer && (bound === wedgedPlayerRef.get() || bound.isReleased)) {
+                        // Release wedged player directly without calling PlayerView.setPlayer(null),
+                        // avoiding stacking detachSurfaceTimeoutMs on top of releaseTimeoutMs on Main.
+                        if (!bound.isReleased) {
+                            runCatching { bound.release() }
+                        }
+                    } else {
+                        runCatching { it.player = null }
+                    }
+                },
+            )
+        }
         AnimatedVisibility(
             visible = !hasRenderedFirstFrame &&
                 !isAudioOnlyReady &&
@@ -1239,16 +1475,23 @@ internal fun MediaPlaybackScreen(
                 hasDanmakuError = hasDanmakuError,
                 onRetry = {
                     val priorError = error
+                    val wasWedged = lastErrorWasWedged
                     error = null
+                    lastErrorWasWedged = false
                     recoveredLiveWindowUrl = null
                     useSoftwareFallback = false
                     hasAttemptedSoftwareFallback = false
+                    wedgedRecoveryCountForMedia = 0
                     renderedAttemptKey = null
                     preparedAttemptKey = null
                     audioOnlyAttemptKey = null
                     pendingFallbackPositionMs = null
                     pendingFallbackShouldPlay = null
                     notifiedFallbackToasts.clear()
+                    if (wasWedged) {
+                        wedgedPlayerRef.set(player)
+                        playerRecoveryGeneration++
+                    }
                     if (refreshUrlCallback != null) {
                         isManualRefresh = true
                         pendingFailureError = priorError
@@ -1257,7 +1500,7 @@ internal fun MediaPlaybackScreen(
                         candidateIndex = 0
                     } else if (hasTypeProbeFailed || !isLive) {
                         typeProbeAttempt++
-                    } else {
+                    } else if (!wasWedged) {
                         if (player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) {
                             player.seekToDefaultPosition()
                         }

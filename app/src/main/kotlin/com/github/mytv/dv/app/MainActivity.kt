@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
                 model.setDecoderPreferences(
                     settings.decoderStrategy,
                     DecoderCapabilityChecker.supportsHardwareHevc(),
+                    DecoderCapabilityChecker.inspectHardwareVideoLimits(),
                 )
             }
             LaunchedEffect(state.currentUser?.userId, state.isGuest) {

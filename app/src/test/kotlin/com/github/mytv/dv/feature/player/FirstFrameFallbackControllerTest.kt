@@ -226,5 +226,69 @@ class FirstFrameFallbackControllerTest {
         assertTrue(decision.toastMessage.orEmpty().contains("软解"))
     }
 
+    @Test
+    fun playbackTimeoutClassifierDetectsErrorCodeAndNestedExoTimeoutException() {
+        assertTrue(
+            FirstFrameFallbackController.isPlaybackTimeoutErrorCodeAndCause(
+                PlaybackException.ERROR_CODE_TIMEOUT,
+                null,
+            ),
+        )
+        assertTrue(
+            FirstFrameFallbackController.isPlaybackTimeoutErrorCodeAndCause(
+                PlaybackException.ERROR_CODE_UNSPECIFIED,
+                RuntimeException("wrapper", FakeExoTimeoutException()),
+            ),
+        )
+        assertFalse(
+            FirstFrameFallbackController.isPlaybackTimeoutErrorCodeAndCause(
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                null,
+            ),
+        )
+    }
+
+    @Test
+    fun wedgedPlayerRecoveryRebuildsHardwareFirstThenEscalatesToSoftwareThenStops() {
+        val first = FirstFrameFallbackController.decideWedgedPlayerRecovery(
+            priorRecoveriesForMedia = 0,
+            useSoftwareFallback = false,
+            strategy = DecoderStrategy.H264_FIRST,
+        )
+        assertTrue(first.recreatePlayer)
+        assertFalse(first.activateSoftwareFallback)
+        assertNotNull(first.toastMessage)
+        assertNull(first.terminalError)
+
+        val second = FirstFrameFallbackController.decideWedgedPlayerRecovery(
+            priorRecoveriesForMedia = 1,
+            useSoftwareFallback = false,
+            strategy = DecoderStrategy.H264_FIRST,
+        )
+        assertTrue(second.recreatePlayer)
+        assertTrue(second.activateSoftwareFallback)
+        assertTrue(second.toastMessage.orEmpty().contains("软解"))
+        assertNull(second.terminalError)
+
+        val third = FirstFrameFallbackController.decideWedgedPlayerRecovery(
+            priorRecoveriesForMedia = 2,
+            useSoftwareFallback = true,
+            strategy = DecoderStrategy.H264_FIRST,
+        )
+        assertFalse(third.recreatePlayer)
+        assertFalse(third.activateSoftwareFallback)
+        assertNotNull(third.terminalError)
+
+        // Under SOFTWARE_FIRST, second wedge terminates instead of redundantly toggling software fallback.
+        val swFirstSecond = FirstFrameFallbackController.decideWedgedPlayerRecovery(
+            priorRecoveriesForMedia = 1,
+            useSoftwareFallback = false,
+            strategy = DecoderStrategy.SOFTWARE_FIRST,
+        )
+        assertFalse(swFirstSecond.recreatePlayer)
+        assertNotNull(swFirstSecond.terminalError)
+    }
+
     private class FakeMediaCodecDecoderException : RuntimeException("codec init error")
+    private class FakeExoTimeoutException : RuntimeException("Player release timed out.")
 }

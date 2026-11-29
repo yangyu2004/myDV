@@ -93,6 +93,7 @@ class BrowserViewModel(
     private var preferredQuality: VideoQuality = PlaybackSettings.DEFAULT_VIDEO_QUALITY
     private var preferredDecoderStrategy: DecoderStrategy = PlaybackSettings.DEFAULT_DECODER_STRATEGY
     private var deviceSupportsHardwareHevc: Boolean = false
+    private var hardwareVideoLimits: com.github.mytv.dv.domain.playback.HardwareVideoLimits? = null
     private var autoFilteredRecommendationLoads = 0
     private var pendingAdjacentVideoAdvance = false
     private var playerAheadBufferActive = false
@@ -118,9 +119,14 @@ class BrowserViewModel(
         preferredQuality = quality
     }
 
-    fun setDecoderPreferences(strategy: DecoderStrategy, supportsHardwareHevc: Boolean) {
+    fun setDecoderPreferences(
+        strategy: DecoderStrategy,
+        supportsHardwareHevc: Boolean,
+        videoLimits: com.github.mytv.dv.domain.playback.HardwareVideoLimits? = null,
+    ) {
         preferredDecoderStrategy = strategy
         deviceSupportsHardwareHevc = supportsHardwareHevc
+        hardwareVideoLimits = videoLimits
     }
 
     fun removeSearchHistory(query: String) { viewModelScope.launch { changeSearchHistory { searchHistory.removeSearch(query) } } }
@@ -264,6 +270,7 @@ class BrowserViewModel(
                 quality = preferredQuality,
                 strategy = preferredDecoderStrategy,
                 deviceSupportsHardwareHevc = deviceSupportsHardwareHevc,
+                hardwareVideoLimits = hardwareVideoLimits,
             ).firstOrNull()
         } catch (exception: CancellationException) {
             throw exception

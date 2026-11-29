@@ -266,4 +266,130 @@ class PlaybackUrlSelectorTest {
             selector.selectPlaybackPlan(hevcOnlyItem, VideoQuality.AUTO, DecoderStrategy.H264_FIRST, true),
         )
     }
+
+    @Test
+    fun `oversize 1922x1080 is demoted below hardware-safe 720p while portrait 1080x1920 stays primary`() {
+        val hisiLimits = HardwareVideoLimits(
+            h264 = VideoDimensionLimit(maxLongSide = 1920, maxShortSide = 1088),
+            hevc = VideoDimensionLimit(maxLongSide = 1920, maxShortSide = 1088),
+        )
+        val fourKLimits = HardwareVideoLimits(
+            h264 = VideoDimensionLimit(maxLongSide = 4096, maxShortSide = 2160),
+            hevc = VideoDimensionLimit(maxLongSide = 4096, maxShortSide = 2160),
+        )
+
+        val oversizeItem = VideoItem(
+            VideoMedia(
+                width = 1922,
+                height = 1080,
+                playAddressH264 = PlayAddress(listOf("https://cdn.example/1922x1080.mp4"), width = 1922, height = 1080),
+                bitRates = listOf(
+                    BitRate(
+                        gearName = "normal_1080_7200",
+                        playAddressH264 = PlayAddress(listOf("https://cdn.example/1080-high.mp4")),
+                    ),
+                    BitRate(
+                        gearName = "normal_720_0",
+                        playAddressH264 = PlayAddress(listOf("https://cdn.example/720.mp4"), width = 1280, height = 720),
+                    ),
+                    BitRate(
+                        gearName = "lower_540_0",
+                        playAddressH264 = PlayAddress(listOf("https://cdn.example/540-inferred.mp4")),
+                    ),
+                ),
+            ),
+        )
+
+        val hisiPlan = selector.selectPlaybackUrls(
+            item = oversizeItem,
+            quality = VideoQuality.AUTO,
+            strategy = DecoderStrategy.H264_FIRST,
+            deviceSupportsHardwareHevc = false,
+            hardwareVideoLimits = hisiLimits,
+        )
+        assertEquals(
+            listOf(
+                "https://cdn.example/720.mp4",
+                "https://cdn.example/540-inferred.mp4",
+                "https://cdn.example/1922x1080.mp4",
+                "https://cdn.example/1080-high.mp4",
+            ),
+            hisiPlan,
+        )
+
+        // On 4K boxes or SOFTWARE_FIRST, 1922x1080 remains primary.
+        assertEquals(
+            "https://cdn.example/1922x1080.mp4",
+            selector.selectPlaybackUrls(
+                item = oversizeItem,
+                quality = VideoQuality.AUTO,
+                strategy = DecoderStrategy.H264_FIRST,
+                deviceSupportsHardwareHevc = false,
+                hardwareVideoLimits = fourKLimits,
+            ).first(),
+        )
+        assertEquals(
+            "https://cdn.example/1922x1080.mp4",
+            selector.selectPlaybackUrls(
+                item = oversizeItem,
+                quality = VideoQuality.AUTO,
+                strategy = DecoderStrategy.SOFTWARE_FIRST,
+                deviceSupportsHardwareHevc = false,
+                hardwareVideoLimits = hisiLimits,
+            ).first(),
+        )
+
+        // Normal portrait 1080x1920 fits 1920x1088 in transposed orientation and must NOT be downgraded.
+        val portrait1080p = VideoItem(
+            VideoMedia(
+                width = 1080,
+                height = 1920,
+                playAddressH264 = PlayAddress(listOf("https://cdn.example/portrait-1080.mp4"), width = 1080, height = 1920),
+                bitRates = listOf(
+                    BitRate(
+                        gearName = "normal_720_0",
+                        playAddressH264 = PlayAddress(listOf("https://cdn.example/portrait-720.mp4"), width = 720, height = 1280),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            "https://cdn.example/portrait-1080.mp4",
+            selector.selectPlaybackUrls(
+                item = portrait1080p,
+                quality = VideoQuality.AUTO,
+                strategy = DecoderStrategy.H264_FIRST,
+                deviceSupportsHardwareHevc = false,
+                hardwareVideoLimits = hisiLimits,
+            ).first(),
+        )
+
+        // Device with H.264 HW cap (1920x1088) and NO hardware HEVC (hevc == null):
+        // oversize dual-codec video must NOT promote HEVC ahead of H.264.
+        val h264OnlyDeviceLimits = HardwareVideoLimits(
+            h264 = VideoDimensionLimit(maxLongSide = 1920, maxShortSide = 1088),
+            hevc = null,
+        )
+        val oversizeDualOnly = VideoItem(
+            VideoMedia(
+                width = 1922,
+                height = 1080,
+                playAddressH264 = PlayAddress(listOf("https://cdn.example/oversize-h264.mp4"), width = 1922, height = 1080),
+                playAddressHevc = PlayAddress(listOf("https://cdn.example/oversize-hevc.mp4"), width = 1922, height = 1080),
+            ),
+        )
+        assertEquals(
+            listOf(
+                "https://cdn.example/oversize-h264.mp4",
+                "https://cdn.example/oversize-hevc.mp4",
+            ),
+            selector.selectPlaybackUrls(
+                item = oversizeDualOnly,
+                quality = VideoQuality.AUTO,
+                strategy = DecoderStrategy.H264_FIRST,
+                deviceSupportsHardwareHevc = false,
+                hardwareVideoLimits = h264OnlyDeviceLimits,
+            ),
+        )
+    }
 }

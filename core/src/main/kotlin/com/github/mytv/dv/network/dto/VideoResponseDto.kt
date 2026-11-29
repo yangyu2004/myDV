@@ -167,6 +167,8 @@ internal data class VideoMediaDto(
 @Serializable
 internal data class UrlListDto(
     @SerialName("url_list") val urls: List<@Serializable(with = FlexibleStringSerializer::class) String>? = null,
+    @Serializable(with = FlexibleIntSerializer::class) val width: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class) val height: Int = 0,
 )
 
 @Serializable

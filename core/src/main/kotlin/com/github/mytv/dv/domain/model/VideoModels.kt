@@ -5,7 +5,11 @@ import com.github.mytv.dv.domain.danmaku.DanmakuAccessToken
 typealias VideoQuality = com.github.mytv.dv.domain.playback.VideoQuality
 
 /** A playable address and its ordered CDN candidates. */
-data class PlayAddress(val urlList: List<String> = emptyList())
+data class PlayAddress(
+    val urlList: List<String> = emptyList(),
+    val width: Int = 0,
+    val height: Int = 0,
+)
 data class BitRate(
     val gearName: String? = null,
     val playAddress: PlayAddress? = null,

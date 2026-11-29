@@ -5,6 +5,10 @@ import com.github.mytv.dv.domain.playback.DecoderStrategy
 import com.github.mytv.dv.domain.playback.StreamCodec
 
 internal const val FIRST_FRAME_TIMEOUT_MS = 8_000L
+internal const val PLAYBACK_WATCHDOG_INITIAL_DELAY_MS = 1_000L
+internal const val PLAYBACK_LOOPER_STALL_TIMEOUT_MS = 3_500L
+internal const val PLAYER_DETACH_SURFACE_TIMEOUT_MS = 500L
+internal const val PLAYER_RELEASE_TIMEOUT_MS = 500L
 
 internal enum class FallbackFailureReason {
     FIRST_FRAME_TIMEOUT,
@@ -19,6 +23,13 @@ internal data class FallbackDecision(
     val terminalHint: String? = null,
 )
 
+internal data class WedgedPlayerRecoveryDecision(
+    val recreatePlayer: Boolean = false,
+    val activateSoftwareFallback: Boolean = false,
+    val toastMessage: String? = null,
+    val terminalError: String? = null,
+)
+
 /**
  * Pure decision state machine for 8s first-frame timeout and decoder error
  * cascading downgrade (`HEVC -> H.264 -> System Software`).
@@ -28,6 +39,56 @@ internal object FirstFrameFallbackController {
 
     fun isDecoderPlaybackException(exception: PlaybackException): Boolean =
         isDecoderErrorCodeAndCause(exception.errorCode, exception.cause)
+
+    fun isPlaybackTimeoutException(exception: PlaybackException): Boolean =
+        isPlaybackTimeoutErrorCodeAndCause(exception.errorCode, exception.cause)
+
+    internal fun isPlaybackTimeoutErrorCodeAndCause(errorCode: Int, rootCause: Throwable?): Boolean {
+        if (errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return true
+        var cause = rootCause
+        var depth = 0
+        while (cause != null && depth < MAX_CAUSE_DEPTH) {
+            if ("ExoTimeoutException" in cause.javaClass.name) {
+                return true
+            }
+            cause = cause.cause
+            depth++
+        }
+        return false
+    }
+
+    /**
+     * Decides how to recover when `ExoPlayer:Playback` is proven unresponsive (e.g., an OMX
+     * hardware decoder wedged inside `flush()`).
+     *
+     * - First recovery for a media item rebuilds a fresh `ExoPlayer` + `SurfaceView` while keeping
+     *   hardware decoding, because the deadlock frequently happens when flushing AWAY from a prior
+     *   toxic item onto an innocent next item.
+     * - Second recovery for the same media item escalates to a fresh software-decoding player.
+     * - Further recoveries stop with a clear terminal error to avoid infinite rebuild loops.
+     */
+    fun decideWedgedPlayerRecovery(
+        priorRecoveriesForMedia: Int,
+        useSoftwareFallback: Boolean,
+        strategy: DecoderStrategy,
+    ): WedgedPlayerRecoveryDecision = when {
+        priorRecoveriesForMedia <= 0 -> WedgedPlayerRecoveryDecision(
+            recreatePlayer = true,
+            activateSoftwareFallback = false,
+            toastMessage = "播放器响应超时，已自动重建恢复",
+        )
+        priorRecoveriesForMedia == 1 &&
+            !useSoftwareFallback &&
+            strategy != DecoderStrategy.SOFTWARE_FIRST -> WedgedPlayerRecoveryDecision(
+            recreatePlayer = true,
+            activateSoftwareFallback = true,
+            toastMessage = "硬解异常卡死，已自动重建并切换软解",
+        )
+        else -> WedgedPlayerRecoveryDecision(
+            recreatePlayer = false,
+            terminalError = "播放内核响应超时，请重试或按方向键切换下一条",
+        )
+    }
 
     internal fun isDecoderErrorCodeAndCause(errorCode: Int, rootCause: Throwable?): Boolean {
         when (errorCode) {

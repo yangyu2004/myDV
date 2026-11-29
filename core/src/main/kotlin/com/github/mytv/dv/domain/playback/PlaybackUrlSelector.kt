@@ -39,11 +39,13 @@ class PlaybackUrlSelector {
         quality: VideoQuality,
         strategy: DecoderStrategy,
         deviceSupportsHardwareHevc: Boolean,
+        hardwareVideoLimits: HardwareVideoLimits? = null,
     ): List<String> = selectPlaybackPlan(
         item = item,
         quality = quality,
         strategy = strategy,
         deviceSupportsHardwareHevc = deviceSupportsHardwareHevc,
+        hardwareVideoLimits = hardwareVideoLimits,
     ).map { it.url }
 
     fun selectPlaybackPlan(
@@ -51,28 +53,32 @@ class PlaybackUrlSelector {
         quality: VideoQuality = VideoQuality.AUTO,
         strategy: DecoderStrategy = DecoderStrategy.SMART,
         deviceSupportsHardwareHevc: Boolean = false,
+        hardwareVideoLimits: HardwareVideoLimits? = null,
     ): List<PlaybackCandidate> {
         val video = item?.video ?: return emptyList()
-        val hevcCandidates = collectOrderedAddresses(
+        val hevcCandidates = collectOrderedCandidates(
             video = video,
             quality = quality,
+            codec = StreamCodec.HEVC,
             defaultAddress = { it.playAddressHevc },
             bitRateAddress = { it.playAddressHevc },
-        ).map { PlaybackCandidate(url = it, codec = StreamCodec.HEVC) }
+        )
 
-        val h264Candidates = collectOrderedAddresses(
+        val h264Candidates = collectOrderedCandidates(
             video = video,
             quality = quality,
+            codec = StreamCodec.H264,
             defaultAddress = { it.playAddressH264 },
             bitRateAddress = { it.playAddressH264 },
-        ).map { PlaybackCandidate(url = it, codec = StreamCodec.H264) }
+        )
 
-        val legacyDefaultCandidates = collectOrderedAddresses(
+        val legacyDefaultCandidates = collectOrderedCandidates(
             video = video,
             quality = quality,
+            codec = StreamCodec.UNKNOWN,
             defaultAddress = { it.playAddress },
             bitRateAddress = { it.playAddress },
-        ).map { PlaybackCandidate(url = it, codec = StreamCodec.UNKNOWN) }
+        )
 
         val knownCodecUrls = buildSet {
             hevcCandidates.forEach { add(it.url) }
@@ -99,32 +105,169 @@ class PlaybackUrlSelector {
             DecoderStrategy.FORCE_HEVC ->
                 hevcCandidates.ifEmpty { untaggedDefaultCandidates }
         }
-        return selected.distinctBy { it.url }
+        val deduplicated = deduplicateCandidates(selected)
+        val ordered = if (hardwareVideoLimits != null && strategy != DecoderStrategy.SOFTWARE_FIRST) {
+            val (safe, oversize) = deduplicated.partition { candidate ->
+                when {
+                    candidate.codec == StreamCodec.HEVC &&
+                        !deviceSupportsHardwareHevc &&
+                        hardwareVideoLimits.hevc == null -> false
+                    else -> {
+                        val limit = hardwareVideoLimits.limitFor(candidate.codec)
+                        limit == null || limit.supports(candidate.width, candidate.height)
+                    }
+                }
+            }
+            safe + oversize
+        } else {
+            deduplicated
+        }
+        return ordered.map { PlaybackCandidate(url = it.url, codec = it.codec) }
     }
 
     fun selectFallbackUrls(item: VideoItem?, quality: VideoQuality = VideoQuality.AUTO): List<String> =
         selectPlaybackUrls(item, quality).drop(1)
 
-    private fun collectOrderedAddresses(
+    private data class SizedCandidate(
+        val url: String,
+        val codec: StreamCodec,
+        val width: Int,
+        val height: Int,
+        val hasExplicitDimensions: Boolean,
+    )
+
+    private fun deduplicateCandidates(candidates: List<SizedCandidate>): List<SizedCandidate> {
+        val byUrl = LinkedHashMap<String, SizedCandidate>(candidates.size)
+        for (candidate in candidates) {
+            val existing = byUrl[candidate.url]
+            if (existing == null) {
+                byUrl[candidate.url] = candidate
+            } else if (!existing.hasExplicitDimensions && candidate.hasExplicitDimensions) {
+                byUrl[candidate.url] = existing.copy(
+                    width = candidate.width,
+                    height = candidate.height,
+                    hasExplicitDimensions = true,
+                )
+            }
+        }
+        return byUrl.values.toList()
+    }
+
+    private fun collectOrderedCandidates(
         video: VideoMedia,
         quality: VideoQuality,
+        codec: StreamCodec,
         defaultAddress: (VideoMedia) -> PlayAddress?,
         bitRateAddress: (BitRate) -> PlayAddress? = { it.playAddress },
-    ): List<String> {
-        val defaultUrls = orderUrls(defaultAddress(video))
+    ): List<SizedCandidate> {
+        val defaultCandidates = toSizedCandidates(
+            playAddress = defaultAddress(video),
+            codec = codec,
+            fallbackWidth = video.width,
+            fallbackHeight = video.height,
+            gearName = null,
+        )
         if (quality == VideoQuality.AUTO) {
-            val bitRateUrls = video.bitRates.flatMap { orderUrls(bitRateAddress(it)) }
-            return (defaultUrls + bitRateUrls).distinct()
+            val bitRateCandidates = video.bitRates.flatMap { bitRate ->
+                toSizedCandidates(
+                    playAddress = bitRateAddress(bitRate),
+                    codec = codec,
+                    fallbackWidth = video.width,
+                    fallbackHeight = video.height,
+                    gearName = bitRate.gearName,
+                )
+            }
+            return deduplicateCandidates(defaultCandidates + bitRateCandidates)
         }
 
         val qualityToken = quality.token
         val (matchedBitRates, otherBitRates) = video.bitRates.partition { bitRate ->
             bitRate.gearName?.contains(qualityToken, ignoreCase = true) == true
         }
-        val matchedUrls = matchedBitRates.flatMap { orderUrls(bitRateAddress(it)) }
-        val fallbackBitRateUrls = otherBitRates.flatMap { orderUrls(bitRateAddress(it)) }
-        return (matchedUrls + defaultUrls + fallbackBitRateUrls).distinct()
+        val matchedCandidates = matchedBitRates.flatMap { bitRate ->
+            toSizedCandidates(
+                playAddress = bitRateAddress(bitRate),
+                codec = codec,
+                fallbackWidth = video.width,
+                fallbackHeight = video.height,
+                gearName = bitRate.gearName,
+            )
+        }
+        val fallbackBitRateCandidates = otherBitRates.flatMap { bitRate ->
+            toSizedCandidates(
+                playAddress = bitRateAddress(bitRate),
+                codec = codec,
+                fallbackWidth = video.width,
+                fallbackHeight = video.height,
+                gearName = bitRate.gearName,
+            )
+        }
+        return deduplicateCandidates(matchedCandidates + defaultCandidates + fallbackBitRateCandidates)
     }
+
+    private fun toSizedCandidates(
+        playAddress: PlayAddress?,
+        codec: StreamCodec,
+        fallbackWidth: Int,
+        fallbackHeight: Int,
+        gearName: String?,
+    ): List<SizedCandidate> {
+        val urls = orderUrls(playAddress)
+        if (urls.isEmpty()) return emptyList()
+        val hasExplicit = playAddress != null && playAddress.width > 0 && playAddress.height > 0
+        val (resolvedWidth, resolvedHeight) = when {
+            hasExplicit -> playAddress!!.width to playAddress.height
+            else -> inferGearFallbackDimensions(gearName, fallbackWidth, fallbackHeight)
+        }
+        return urls.map { url ->
+            SizedCandidate(
+                url = url,
+                codec = codec,
+                width = resolvedWidth,
+                height = resolvedHeight,
+                hasExplicitDimensions = hasExplicit,
+            )
+        }
+    }
+
+    private fun inferGearFallbackDimensions(
+        gearName: String?,
+        videoWidth: Int,
+        videoHeight: Int,
+    ): Pair<Int, Int> {
+        val lower = gearName?.lowercase().orEmpty()
+        // When a bit_rate entry omits explicit width/height but clearly identifies a lower
+        // resolution tier (480p/540p/720p), avoid tainting it with an oversize source video dimension.
+        if (HIGH_RES_GEAR_REGEX.containsMatchIn(lower)) {
+            return videoWidth.coerceAtLeast(0) to videoHeight.coerceAtLeast(0)
+        }
+        return when {
+            GEAR_480_REGEX.containsMatchIn(lower) -> 854 to 480
+            GEAR_540_REGEX.containsMatchIn(lower) -> 960 to 540
+            GEAR_720_REGEX.containsMatchIn(lower) -> 1280 to 720
+            else -> videoWidth.coerceAtLeast(0) to videoHeight.coerceAtLeast(0)
+        }
+    }
+
+    private companion object {
+        val HIGH_RES_GEAR_REGEX = Regex("(^|\\D)(1080|1440|2160|2k|4k)(\\D|$)")
+        val GEAR_480_REGEX = Regex("(^|\\D)480(\\D|$)")
+        val GEAR_540_REGEX = Regex("(^|\\D)540(\\D|$)")
+        val GEAR_720_REGEX = Regex("(^|\\D)720(\\D|$)")
+    }
+
+    private fun collectOrderedAddresses(
+        video: VideoMedia,
+        quality: VideoQuality,
+        defaultAddress: (VideoMedia) -> PlayAddress?,
+        bitRateAddress: (BitRate) -> PlayAddress? = { it.playAddress },
+    ): List<String> = collectOrderedCandidates(
+        video = video,
+        quality = quality,
+        codec = StreamCodec.UNKNOWN,
+        defaultAddress = defaultAddress,
+        bitRateAddress = bitRateAddress,
+    ).map { it.url }
 
     private fun orderUrls(playAddress: PlayAddress?): List<String> {
         val urls = playAddress?.urlList.orEmpty()

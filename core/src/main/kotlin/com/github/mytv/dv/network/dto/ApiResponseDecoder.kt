@@ -273,12 +273,17 @@ class ApiResponseDecoder {
         )
     }
 
-    private fun cleanPlayAddress(address: UrlListDto?): PlayAddress? =
-        address?.urls.orEmpty()
+    private fun cleanPlayAddress(address: UrlListDto?): PlayAddress? {
+        val urls = address?.urls.orEmpty()
             .map(String::trim)
             .filter(String::isNotBlank)
-            .takeIf { it.isNotEmpty() }
-            ?.let(::PlayAddress)
+        if (urls.isEmpty()) return null
+        return PlayAddress(
+            urlList = urls,
+            width = address?.width?.coerceAtLeast(0) ?: 0,
+            height = address?.height?.coerceAtLeast(0) ?: 0,
+        )
+    }
 
     private fun isHevcGearName(gearName: String?): Boolean {
         val lower = gearName?.lowercase(Locale.US) ?: return false
@@ -292,8 +297,20 @@ class ApiResponseDecoder {
 
     private fun preferUrls(preferred: UrlListDto?, fallback: UrlListDto?): PlayAddress? {
         val urls = preferred?.urls.orEmpty().filter(String::isNotBlank)
-        if (urls.isNotEmpty()) return PlayAddress(urls)
-        return fallback?.let { PlayAddress(it.urls.orEmpty().filter(String::isNotBlank)) }
+        if (urls.isNotEmpty()) {
+            return PlayAddress(
+                urlList = urls,
+                width = preferred?.width?.coerceAtLeast(0) ?: 0,
+                height = preferred?.height?.coerceAtLeast(0) ?: 0,
+            )
+        }
+        return fallback?.let {
+            PlayAddress(
+                urlList = it.urls.orEmpty().filter(String::isNotBlank),
+                width = it.width.coerceAtLeast(0),
+                height = it.height.coerceAtLeast(0),
+            )
+        }
     }
 
     private fun prioritizeImageUrls(urls: List<String>?): List<String> {

@@ -546,7 +546,10 @@ internal class MediaPreloadCoordinator private constructor(
                 .setMediaSourceFactory(mediaSourceFactory)
                 .setRenderersFactory(renderersFactory)
                 .setLoadControl(loadControl)
-            val player = builder.buildExoPlayer()
+            val exoBuilder = ExoPlayer.Builder(context)
+                .setDetachSurfaceTimeoutMs(PLAYER_DETACH_SURFACE_TIMEOUT_MS)
+                .setReleaseTimeoutMs(PLAYER_RELEASE_TIMEOUT_MS)
+            val player = builder.buildExoPlayer(exoBuilder)
             val preloadManager = builder.build()
             val coordinator = MediaPreloadCoordinator(
                 policy = policy,
