@@ -109,10 +109,8 @@ Most big-screen short-video apps are bloated, ad-heavy, awkward to navigate with
 | **Player** | `Up` / `Down` / `CH ±` | Switch to previous / next video (or switch live channels) |
 | **Player** | `Left` / `Right` (short press) | Step seek backward / forward with live Seek HUD preview |
 | **Player** | `Left` / `Right` (long press) | Accelerated continuous scrubbing; release to commit seek |
-| **Player** | `OK / Enter` (single click) | Play / Pause |
-| **Player** | `OK / Enter` (double click) | Like video with heart-burst feedback |
-| **Player** | `OK / Enter` (long press) | Add / remove favorite collection |
-| **Player** | `Menu` / `Settings` / `H` | Open video details & playback menu |
+| **Player** | `OK / Enter` (short press) | Play / Pause |
+| **Player** | `OK / Enter` (long press) or `Menu / Settings / H` | Toggle video details & playback menu |
 | **Home / Lists** | `Menu` / `Settings` / `H` | Toggle side navigation drawer (sections, browse mode, sign-in, settings) |
 | **Global** | `Back` | Dismiss dialog / exit player; double-press Back on root to avoid accidental exit |
 
@@ -126,7 +124,8 @@ Press **Menu** on the home screen to open the side drawer and select **Sign in t
 2. **Built-in WebView QR Login**: Scan the official web QR code directly on screen.
 3. **Manual Cookie Input**: Paste a cookie string directly if preferred.
 
-**Privacy Guarantees**:
+**Privacy & Account Safety**:
+- **Read-only big-screen viewing**: Interactive write actions (like, collect, follow) are intentionally disabled in the player to avoid triggering platform risk controls.
 - Saved cookies are stored exclusively on-device and encrypted with **Android Keystore**.
 - Signing out immediately clears both in-memory state and persisted credentials.
 - No ad SDKs, no analytics trackers, and no external proxy/relay backend.
