@@ -38,6 +38,7 @@ internal data class PreloadWindowDiff(
  * Pure planning helpers for sliding-window PreloadMediaSource coordination and
  * lock-free disk preload ordering.
  */
+@UnstableApi
 internal object MediaPreloadPlanner {
 
     fun extractUpcomingItems(

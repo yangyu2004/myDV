@@ -174,13 +174,16 @@ class MediaCache(
                 }
             }
             stableParams.sortWith(compareBy<Pair<String, String?>> { it.first }.thenBy { it.second.orEmpty() })
-            val querySuffix = if (stableParams.isEmpty()) {
-                ""
-            } else {
-                "?" + stableParams.joinToString("&") { (key, value) ->
-                    if (value == null) key else "$key=$value"
+            val normalizedUrl = httpUrl.newBuilder()
+                .encodedPath(normalizedPath)
+                .query(null)
+                .apply {
+                    stableParams.forEach { (name, value) ->
+                        addQueryParameter(name, value)
+                    }
                 }
-            }
+                .build()
+            val querySuffix = normalizedUrl.encodedQuery?.let { "?$it" }.orEmpty()
             return "mydv-cache://$normalizedHost$portSuffix$normalizedPath$querySuffix"
         }
     }

@@ -8,6 +8,7 @@ import com.github.mytv.dv.feature.player.PlaybackBufferPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -424,4 +425,18 @@ class DeviceMemoryAdversarialTest {
         val normalUrl = "https://example.com/video.mp4?key=value"
         assertEquals(normalUrl, MediaCache.normalizeCacheKey(normalUrl))
     }
+
+    @Test
+    fun mediaCacheNormalizeCacheKeyDoesNotAliasEncodedQueryDelimiters() {
+        val embeddedDelimiters = MediaCache.normalizeCacheKey(
+            "https://cdn.example/video.mp4?signature=old&a=x%26b%3Dy",
+        )
+        val separateParameters = MediaCache.normalizeCacheKey(
+            "https://cdn.example/video.mp4?signature=new&a=x&b=y",
+        )
+
+        assertNotEquals(embeddedDelimiters, separateParameters)
+        assertTrue(embeddedDelimiters.endsWith("?a=x%26b%3Dy"))
+    }
+
 }
