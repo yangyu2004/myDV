@@ -6,38 +6,1540 @@
 <meta name="referrer" content="no-referrer">
 <title>抖映 (myDV) 登录配对</title>
 <style>
-:root{color-scheme:dark;accent-color:#c8b7ff}
-body{font:16px system-ui,sans-serif;margin:0;min-height:100vh;min-height:100dvh;background:#11131a;color:#eee;line-height:1.6}
-h1,h2{text-wrap:balance}
-p{text-wrap:pretty}
-main{max-width:440px;margin:12vh auto;margin:12dvh auto;padding:24px}
-button,textarea{font:inherit;border-radius:8px;padding:12px;box-sizing:border-box}
-button{min-height:44px;background:#c8b7ff;color:#201846;border:0;cursor:pointer}
-button:disabled{opacity:.5;cursor:not-allowed}
-:where(button,textarea):focus-visible{outline:2px solid #c8b7ff;outline-offset:2px}
-dialog{max-width:440px;width:85%;background:#20232e;color:#eee;border:1px solid #555;border-radius:12px}
+:root{
+  color-scheme:dark;
+  accent-color:#c8b7ff;
+  --bg:#0d0f16;
+  --surface:#161923;
+  --surface-elev:#1d2130;
+  --surface-inset:#10121a;
+  --border:rgba(255,255,255,.085);
+  --border-strong:rgba(255,255,255,.15);
+  --text:#f2f4fa;
+  --text-muted:#a3acc2;
+  --text-subtle:#848da6;
+  --accent:#c8b7ff;
+  --accent-hover:#d7caff;
+  --accent-ink:#1c143d;
+  --accent-soft:rgba(200,183,255,.13);
+  --accent-ring:rgba(200,183,255,.24);
+  --ok:#34d399;
+  --ok-soft:rgba(52,211,153,.12);
+  --ok-border:rgba(52,211,153,.36);
+  --warn:#fbbf24;
+  --warn-soft:rgba(251,191,36,.11);
+  --warn-border:rgba(251,191,36,.34);
+  --danger:#ff7b8e;
+  --danger-bg:#2b151d;
+  --danger-soft:rgba(244,93,111,.075);
+  --danger-border:rgba(244,93,111,.58);
+  --danger-ring:rgba(244,93,111,.18);
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  --ease-silky:cubic-bezier(0.22,1,0.36,1);
+  --ease-expo:cubic-bezier(0.16,1,0.3,1);
+  --ease-press:cubic-bezier(0.2,0,0,1);
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+body{
+  font:16px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  margin:0;
+  min-height:100vh;
+  min-height:100dvh;
+  background-color:var(--bg);
+  background-image:radial-gradient(640px circle at 50% -8%,rgba(200,183,255,.12),transparent 66%);
+  color:var(--text);
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2{text-wrap:balance;margin:0}
+p{text-wrap:pretty;margin:0}
+.num{font-variant-numeric:tabular-nums}
+main{max-width:468px;margin:12vh auto;margin:12dvh auto;padding:0 16px}
+.card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:20px;
+  padding:22px;
+  box-shadow:0 22px 48px -16px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.06);
+}
+.card-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:16px;
+}
+.brand-row{display:flex;align-items:center;gap:11px}
+.brand-icon{
+  width:38px;
+  height:38px;
+  border-radius:11px;
+  background:linear-gradient(145deg,rgba(200,183,255,.22),rgba(200,183,255,.06));
+  border:1px solid rgba(200,183,255,.28);
+  color:var(--accent);
+  display:grid;
+  place-items:center;
+  flex-shrink:0;
+}
+h1{font-size:19px;font-weight:650;letter-spacing:-.01em;line-height:1.3}
+.subtitle{font-size:13.5px;color:var(--text-muted);margin-top:2px}
+.timer-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 10px;
+  border-radius:999px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  font:500 12.5px/1 var(--mono);
+  font-variant-numeric:tabular-nums;
+  color:var(--text-muted);
+  white-space:nowrap;
+  flex-shrink:0;
+  transition:border-color 180ms var(--ease-silky),background-color 180ms var(--ease-silky),color 180ms var(--ease-silky);
+}
+.timer-pill[data-tone="ok"]{color:var(--ok);border-color:var(--ok-border);background:var(--ok-soft)}
+.timer-pill[data-tone="warn"]{color:var(--warn);border-color:var(--warn-border);background:var(--warn-soft)}
+.dot{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--ok);
+  box-shadow:0 0 8px rgba(52,211,153,.7);
+  transition:background-color 180ms var(--ease-silky),box-shadow 180ms var(--ease-silky);
+}
+.timer-pill[data-tone="warn"] .dot{background:var(--warn);box-shadow:0 0 8px rgba(251,191,36,.6)}
+.timer-pill[data-tone="muted"] .dot{background:var(--text-subtle);box-shadow:none}
+.digits{display:inline-flex;align-items:center;font-variant-numeric:tabular-nums}
+.digit-slot{
+  display:inline-block;
+  width:.62em;
+  text-align:center;
+  overflow:hidden;
+  position:relative;
+}
+.digit-char{
+  display:inline-block;
+  transition:transform 180ms var(--ease-silky),opacity 180ms var(--ease-silky);
+}
+.digit-char.is-rolling{
+  transform:translate3d(0,-38%,0);
+  opacity:.25;
+}
+.telemetry{
+  display:grid;
+  grid-template-columns:1fr auto;
+  align-items:center;
+  gap:10px;
+  padding:10px 12px;
+  border-radius:12px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  margin-bottom:16px;
+}
+.endpoint-wrap{display:flex;align-items:center;gap:8px;min-width:0}
+.badge-tag{
+  font:600 10.5px/1 var(--mono);
+  letter-spacing:.04em;
+  padding:4px 6px;
+  border-radius:6px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  border:1px solid rgba(200,183,255,.22);
+  flex-shrink:0;
+}
+.endpoint-addr{
+  font:500 12.5px/1.3 var(--mono);
+  font-variant-numeric:tabular-nums;
+  color:var(--text);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.endpoint-port{color:var(--accent);font-variant-numeric:tabular-nums}
+.otp-slots{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  font:600 11px/1 var(--mono);
+  font-variant-numeric:tabular-nums;
+}
+.otp-cell{
+  width:22px;
+  height:24px;
+  border-radius:6px;
+  display:grid;
+  place-items:center;
+  background:var(--surface);
+  border:1px solid var(--border);
+  color:var(--text-subtle);
+  transition:border-color 180ms var(--ease-silky),color 180ms var(--ease-silky),background-color 180ms var(--ease-silky),transform 180ms var(--ease-silky);
+}
+.otp-slots[data-armed="true"] .otp-cell{
+  border-color:rgba(200,183,255,.32);
+  color:var(--accent);
+  background:rgba(200,183,255,.07);
+}
+.otp-slots[data-paired="true"] .otp-cell{
+  border-color:var(--ok-border);
+  color:var(--ok);
+  background:var(--ok-soft);
+}
+
+/* 00:00 Step Guide */
+.stepper{
+  margin-bottom:16px;
+  padding:12px 13px;
+  border-radius:13px;
+  background:rgba(255,255,255,.02);
+  border:1px solid var(--border);
+}
+.stepper-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:9px;
+  font-size:12px;
+  color:var(--text-muted);
+}
+.step-pct{
+  font:600 12px/1 var(--mono);
+  font-variant-numeric:tabular-nums;
+  color:var(--accent);
+}
+.step-track{
+  height:3px;
+  border-radius:999px;
+  background:rgba(255,255,255,.07);
+  overflow:hidden;
+  margin-bottom:10px;
+}
+.step-fill{
+  height:100%;
+  width:100%;
+  background:linear-gradient(90deg,var(--accent),#9f85ff);
+  transform-origin:left center;
+  transform:scaleX(.34);
+  transition:transform 220ms var(--ease-silky),background-color 200ms var(--ease-silky);
+}
+.stepper[data-done="true"] .step-fill{background:var(--ok)}
+.stepper[data-done="true"] .step-pct{color:var(--ok)}
+.step-list{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:6px;
+  list-style:none;
+  padding:0;
+  margin:0;
+}
+.step-item{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  color:var(--text-subtle);
+  transition:color 180ms var(--ease-silky);
+}
+.step-idx{
+  width:20px;
+  height:20px;
+  border-radius:6px;
+  display:grid;
+  place-items:center;
+  font:600 11px/1 var(--mono);
+  font-variant-numeric:tabular-nums;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  flex-shrink:0;
+  transition:background-color 180ms var(--ease-silky),border-color 180ms var(--ease-silky),color 180ms var(--ease-silky),transform 180ms var(--ease-silky);
+}
+.step-item[data-state="active"]{color:var(--text)}
+.step-item[data-state="active"] .step-idx{
+  background:var(--accent-soft);
+  border-color:rgba(200,183,255,.45);
+  color:var(--accent);
+}
+.step-item[data-state="done"]{color:var(--text-muted)}
+.step-item[data-state="done"] .step-idx{
+  background:var(--ok-soft);
+  border-color:var(--ok-border);
+  color:var(--ok);
+}
+
+/* Shared Sliding Pill Switcher */
+.seg-nav{
+  position:relative;
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  padding:4px;
+  border-radius:12px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  margin-bottom:12px;
+  isolation:isolate;
+}
+.seg-pill{
+  position:absolute;
+  top:0;
+  left:0;
+  width:0;
+  height:0;
+  border-radius:8px;
+  background:var(--surface-elev);
+  border:1px solid rgba(255,255,255,.1);
+  box-shadow:0 2px 8px rgba(0,0,0,.32);
+  z-index:0;
+  pointer-events:none;
+  will-change:transform,width,height;
+  transition:transform 220ms var(--ease-expo),width 220ms var(--ease-expo),height 220ms var(--ease-expo),opacity 160ms var(--ease-silky);
+}
+.seg-pill[data-ready="false"]{transition:none!important}
+.seg-btn{
+  position:relative;
+  z-index:1;
+  min-height:34px;
+  padding:6px 8px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--text-muted);
+  font:500 12.5px/1.2 inherit;
+  cursor:pointer;
+  transition:color 180ms var(--ease-silky),transform 160ms var(--ease-silky);
+}
+.seg-btn:hover{color:var(--text)}
+.seg-btn[aria-selected="true"]{color:var(--text);font-weight:600}
+.seg-btn:active{transform:scale(0.97);transition:transform 80ms var(--ease-press)}
+
+.seg-panels{
+  border-radius:13px;
+  background:rgba(255,255,255,.022);
+  border:1px solid var(--border);
+  padding:13px 14px;
+  margin-bottom:14px;
+}
+.seg-panel{
+  display:none;
+  font-size:13px;
+  color:var(--text-muted);
+  animation:panel-in 180ms var(--ease-silky);
+}
+.seg-panel[data-active="true"]{display:block}
+@keyframes panel-in{
+  from{opacity:0;transform:translate3d(0,3px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+.guide-ol{
+  margin:0 0 11px;
+  padding-left:18px;
+  display:grid;
+  gap:5px;
+  color:var(--text-muted);
+}
+.guide-ol strong{color:var(--text);font-weight:600}
+.kbd{
+  font:500 11.5px/1 var(--mono);
+  padding:2px 5px;
+  border-radius:5px;
+  background:var(--surface-inset);
+  border:1px solid var(--border-strong);
+  color:var(--text);
+}
+
+/* 00:05 Code Copy Card */
+.code-card{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:9px 10px 9px 12px;
+  border-radius:10px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  transition:border-color 180ms var(--ease-silky),transform 160ms var(--ease-silky);
+}
+.code-card:hover{border-color:var(--border-strong)}
+.code-meta{min-width:0}
+.code-label{
+  display:block;
+  font:600 10px/1.1 var(--mono);
+  letter-spacing:.06em;
+  color:var(--text-subtle);
+  text-transform:uppercase;
+  margin-bottom:3px;
+}
+.code-val{
+  display:block;
+  font:500 13px/1.3 var(--mono);
+  color:var(--accent);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  user-select:all;
+}
+.spec-grid{
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:8px;
+  margin-top:8px;
+}
+.spec-box{
+  padding:8px 10px;
+  border-radius:9px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+}
+.spec-k{display:block;font-size:11px;color:var(--text-subtle)}
+.spec-v{font:600 12.5px/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
+
+/* Zero-jump 0fr -> 1fr Collapsible Details */
+.disc-btn{
+  width:100%;
+  min-height:36px;
+  padding:7px 10px;
+  margin-bottom:12px;
+  border-radius:10px;
+  background:transparent;
+  border:1px dashed var(--border);
+  color:var(--text-muted);
+  font:500 12.5px/1.3 inherit;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  cursor:pointer;
+  transition:border-color 180ms var(--ease-silky),color 180ms var(--ease-silky),background-color 180ms var(--ease-silky),transform 160ms var(--ease-silky);
+}
+.disc-btn:hover{border-color:var(--border-strong);color:var(--text);background:rgba(255,255,255,.02)}
+.disc-btn:active{transform:scale(0.985);transition:transform 80ms var(--ease-press)}
+.disc-chev{
+  transition:transform 200ms var(--ease-silky);
+  color:var(--text-subtle);
+}
+.disc-btn[aria-expanded="true"] .disc-chev{transform:rotate(180deg)}
+.collapse-grid{
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  visibility:hidden;
+  transition:grid-template-rows 200ms var(--ease-silky),opacity 180ms var(--ease-silky),margin-bottom 200ms var(--ease-silky),visibility 200ms var(--ease-silky);
+  margin-bottom:0;
+}
+.collapse-grid.is-open{
+  grid-template-rows:1fr;
+  opacity:1;
+  visibility:visible;
+  margin-bottom:14px;
+}
+.collapse-inner{min-height:0;overflow:hidden}
+.sec-note{
+  font-size:12.5px;
+  color:var(--text-muted);
+  padding:10px 12px;
+  border-radius:10px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  display:grid;
+  gap:4px;
+}
+.trust-caption{
+  font-size:12.5px;
+  color:var(--text-subtle);
+  margin-bottom:14px;
+  line-height:1.5;
+}
+
+/* Tactile Buttons & In-Place Morphing */
+button,textarea{font:inherit;border-radius:10px;padding:12px;box-sizing:border-box}
+button{
+  min-height:44px;
+  background:var(--accent);
+  color:var(--accent-ink);
+  border:0;
+  font-weight:600;
+  cursor:pointer;
+  transition:transform 180ms var(--ease-silky),background-color 180ms var(--ease-silky),border-color 180ms var(--ease-silky),box-shadow 180ms var(--ease-silky),opacity 180ms var(--ease-silky),color 180ms var(--ease-silky);
+}
+button:hover:not(:disabled){background:var(--accent-hover)}
+button:active:not(:disabled){
+  transform:scale(0.97);
+  transition:transform 80ms var(--ease-press);
+}
+button:disabled{opacity:.48;cursor:not-allowed}
+:where(button,textarea):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+
+.morph-btn{
+  display:inline-grid;
+  align-items:center;
+  justify-items:center;
+  position:relative;
+}
+.morph-btn > .m-layer{
+  grid-area:1/1;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  white-space:nowrap;
+  opacity:0;
+  transform:scale(0.88);
+  filter:blur(2px);
+  pointer-events:none;
+  transition:opacity 150ms var(--ease-silky),transform 150ms var(--ease-silky),filter 150ms var(--ease-silky);
+}
+.morph-btn[data-state="idle"] > .m-idle,
+.morph-btn:not([data-state]) > .m-idle,
+.morph-btn[data-state="loading"] > .m-loading,
+.morph-btn[data-state="done"] > .m-done{
+  opacity:1;
+  transform:scale(1);
+  filter:blur(0);
+}
+.morph-btn[data-state="done"]{
+  background:var(--ok-soft);
+  color:var(--ok);
+  border:1px solid var(--ok-border);
+  opacity:1;
+}
+
+#open{
+  width:100%;
+  min-height:48px;
+  border-radius:12px;
+  font-size:15px;
+  box-shadow:0 8px 22px -6px rgba(200,183,255,.32);
+}
+#open:disabled:not([data-state="done"]){box-shadow:none}
+#open[data-state="done"]{box-shadow:none}
+
+.mini-btn{
+  min-height:34px;
+  min-width:5.5rem;
+  padding:6px 11px;
+  border-radius:8px;
+  font-size:12.5px;
+  font-weight:600;
+  background:var(--surface-elev);
+  color:var(--text);
+  border:1px solid var(--border-strong);
+}
+.mini-btn:hover:not(:disabled){
+  background:#262b3d;
+  border-color:rgba(200,183,255,.38);
+}
+
+.spinner{
+  width:15px;
+  height:15px;
+  border-radius:50%;
+  border:2px solid rgba(28,20,61,.25);
+  border-top-color:var(--accent-ink);
+  animation:spin 640ms cubic-bezier(0.45,0.05,0.55,0.95) infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Zero-jump Status & Error Alert */
+#status,#error{white-space:pre-wrap}
+.status-wrap{
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  margin-top:0;
+  transition:grid-template-rows 200ms var(--ease-silky),opacity 180ms var(--ease-silky),margin-top 200ms var(--ease-silky);
+}
+.status-wrap.is-open,.status-wrap:has(#status:not(:empty)){
+  grid-template-rows:1fr;
+  opacity:1;
+  margin-top:14px;
+}
+#status{
+  font-size:13.5px;
+  line-height:1.5;
+  padding:11px 13px;
+  border-radius:11px;
+  background:var(--surface-inset);
+  border:1px solid var(--border);
+  color:var(--text-muted);
+  transition:border-color 180ms var(--ease-silky),background-color 180ms var(--ease-silky),color 180ms var(--ease-silky);
+}
+#status:empty{padding:0;border-width:0}
+.status-wrap[data-tone="ok"] #status{
+  background:var(--ok-soft);
+  border-color:var(--ok-border);
+  color:#a7f3d0;
+}
+.status-wrap[data-tone="error"] #status{
+  background:var(--danger-bg);
+  border-color:var(--danger-border);
+  color:#fecdd3;
+}
+.status-wrap[data-tone="warn"] #status{
+  background:var(--warn-soft);
+  border-color:var(--warn-border);
+  color:#fde68a;
+}
+
+/* Dialog Modal (00:02 Verification Card & 00:04 Error Shake) */
+dialog{
+  max-width:460px;
+  width:calc(100% - 28px);
+  max-height:calc(100vh - 24px);
+  max-height:calc(100dvh - 24px);
+  overflow-y:auto;
+  padding:0;
+  background:var(--surface);
+  color:var(--text);
+  border:1px solid var(--border-strong);
+  border-radius:20px;
+  box-shadow:0 28px 64px -12px rgba(0,0,0,.76),inset 0 1px 0 rgba(255,255,255,.08);
+  opacity:1;
+  transform:translate3d(0,0,0) scale(1);
+  transition:opacity 220ms var(--ease-expo),transform 220ms var(--ease-expo);
+}
+@supports (transition-behavior:allow-discrete){
+  dialog{
+    transition:opacity 220ms var(--ease-expo),transform 220ms var(--ease-expo),overlay 220ms allow-discrete,display 220ms allow-discrete;
+  }
+  @starting-style{
+    dialog[open]{
+      opacity:0;
+      transform:translate3d(0,10px,0) scale(0.975);
+    }
+  }
+  dialog:not([open]){
+    opacity:0;
+    transform:translate3d(0,6px,0) scale(0.985);
+  }
+}
 dialog:modal{overscroll-behavior:contain}
 dialog::backdrop{background:rgba(0,0,0,.6)}
-textarea{display:block;width:100%;min-height:160px;margin:16px 0;background:#11131a;color:#eee;border:1px solid #777}
-form footer{display:flex;gap:12px}
-#status,#error{white-space:pre-wrap}
-#error{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:#3b1d24;border:1px solid #a94452;color:#ffb4be;font-size:14px}
-#error:empty{display:none}
+dialog::backdrop{
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+}
+#form{padding:22px}
+.dlg-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:14px;
+}
+#dialog-title{font-size:18px;font-weight:650}
+.dlg-step{
+  font:600 11px/1 var(--mono);
+  font-variant-numeric:tabular-nums;
+  padding:5px 8px;
+  border-radius:999px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  border:1px solid rgba(200,183,255,.24);
+}
+.label-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-bottom:8px;
+}
+.label-bar label{font-size:13.5px;font-weight:500;color:var(--text-muted)}
+.tool-row{display:flex;align-items:center;gap:6px}
+.tool-pill{
+  min-height:34px;
+  min-width:4.9rem;
+  padding:5px 10px;
+  border-radius:8px;
+  font-size:12px;
+  font-weight:500;
+  background:var(--surface-inset);
+  color:var(--text-muted);
+  border:1px solid var(--border);
+}
+.tool-pill:hover:not(:disabled){
+  background:var(--surface-elev);
+  color:var(--text);
+  border-color:var(--border-strong);
+}
+
+.field-shell{
+  border-radius:13px;
+  background:var(--surface-inset);
+  border:1px solid rgba(255,255,255,.13);
+  margin-bottom:14px;
+  overflow:hidden;
+  transition:border-color 180ms var(--ease-silky),box-shadow 180ms var(--ease-silky),background-color 180ms var(--ease-silky);
+}
+.field-shell:focus-within{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--accent-ring);
+}
+.field-shell.is-invalid{
+  background:var(--danger-soft);
+  border-color:var(--danger-border);
+  box-shadow:0 0 0 3px var(--danger-ring),inset 0 -2px 0 rgba(244,93,111,.75);
+}
+.field-shell.is-shaking{
+  animation:micro-shake 210ms var(--ease-silky);
+}
+@keyframes micro-shake{
+  0%,100%{transform:translate3d(0,0,0)}
+  20%{transform:translate3d(-4px,0,0)}
+  45%{transform:translate3d(3.5px,0,0)}
+  70%{transform:translate3d(-2px,0,0)}
+  88%{transform:translate3d(1px,0,0)}
+}
+textarea{
+  display:block;
+  width:100%;
+  min-height:152px;
+  margin:0;
+  padding:12px 13px;
+  background:transparent;
+  color:var(--text);
+  border:0;
+  border-radius:0;
+  resize:vertical;
+  font:16px/1.5 var(--mono);
+}
+textarea::placeholder{color:var(--text-subtle);font-size:13.5px}
+textarea:focus,textarea:focus-visible{outline:none}
+.field-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 10px;
+  padding:7px 12px;
+  border-top:1px solid var(--border);
+  background:rgba(0,0,0,.18);
+  font:500 11.5px/1.35 var(--mono);
+  font-variant-numeric:tabular-nums;
+  color:var(--text-subtle);
+}
+.kv-hint{
+  font-family:system-ui,-apple-system,sans-serif;
+  transition:color 180ms var(--ease-silky);
+}
+.kv-hint[data-tone="ok"]{color:var(--ok)}
+.kv-hint[data-tone="warn"]{color:var(--warn)}
+
+.error-wrap{
+  display:grid;
+  grid-template-rows:0fr;
+  opacity:0;
+  margin-bottom:0;
+  transition:grid-template-rows 200ms var(--ease-silky),opacity 180ms var(--ease-silky),margin-bottom 200ms var(--ease-silky);
+}
+.error-wrap.is-open,.error-wrap:has(#error:not(:empty)){
+  grid-template-rows:1fr;
+  opacity:1;
+  margin-bottom:14px;
+}
+#error{
+  margin:0;
+  padding:10px 12px;
+  border-radius:10px;
+  background:var(--danger-bg);
+  border:1px solid var(--danger-border);
+  border-bottom-width:2px;
+  color:#ffb4be;
+  font-size:13.5px;
+  line-height:1.48;
+}
+#error:empty{padding:0;border-width:0}
+
+form footer{display:flex;flex-wrap:wrap;gap:10px}
+#send{flex:1 1 8.6rem;min-width:8.6rem}
+#cancel{
+  flex:0 0 auto;
+  min-width:4.8rem;
+  background:var(--surface-elev);
+  color:var(--text);
+  border:1px solid var(--border-strong);
+}
+#cancel:hover:not(:disabled){background:#272c3e}
+
+/* Anchored Floating Capsule Toast */
+.toast{
+  position:fixed;
+  left:50%;
+  bottom:22px;
+  z-index:50;
+  padding:8px 14px;
+  border-radius:999px;
+  background:#1f2434;
+  color:var(--text);
+  border:1px solid rgba(200,183,255,.28);
+  box-shadow:0 12px 28px rgba(0,0,0,.5);
+  font-size:12.5px;
+  font-weight:500;
+  white-space:nowrap;
+  pointer-events:none;
+  opacity:0;
+  transform:translate3d(-50%,10px,0) scale(0.96);
+  transition:opacity 200ms var(--ease-expo),transform 220ms var(--ease-expo);
+}
+.toast[data-open="true"]{
+  opacity:1;
+  transform:translate3d(-50%,0,0) scale(1);
+}
+
+@media (max-width:520px){
+  main{margin:4vh auto;margin:4dvh auto;padding:0 12px}
+  .card{padding:16px}
+  .telemetry{grid-template-columns:1fr}
+  .otp-slots{justify-self:start}
+  dialog{width:calc(100% - 20px);border-radius:16px}
+  #form{padding:16px}
+}
+@media (max-width:390px){
+  .step-list{gap:4px}
+  .step-item{gap:4px;font-size:11.5px;white-space:nowrap}
+  .step-idx{width:18px;height:18px;font-size:10.5px}
+  .seg-btn{padding:6px 4px;font-size:12px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:0.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:0.01ms!important;
+    scroll-behavior:auto!important;
+  }
+  .morph-btn > .m-layer{transform:none!important;filter:none!important}
+  .digit-char.is-rolling{transform:none!important;opacity:1!important}
+  .field-shell.is-shaking{animation:none!important}
+}
 </style>
-<main><h1>抖映 (myDV) 登录配对</h1><p>将你在抖音网页版取得的 Cookie 发送到电视。</p><p>仅在可信局域网内使用。此次局域网传输未加密；电视验证后加密保存。</p><button id="open" type="button">输入登录 Cookie</button><p id="status" role="status"></p></main>
-<dialog id="dialog" aria-labelledby="dialog-title"><form id="form"><h2 id="dialog-title">输入 Cookie</h2><label for="cookie">抖音网页版 Cookie</label><textarea id="cookie" maxlength="65536" autocomplete="off" spellcheck="false" autofocus required></textarea><p id="error" role="alert"></p><footer><button id="send" type="submit">发送到电视</button><button id="cancel" type="button">取消</button></footer></form></dialog>
+<main>
+  <section class="card" aria-label="局域网扫码配对">
+    <header class="card-head">
+      <div class="brand-row">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="12" rx="2.5"></rect>
+            <path d="M8 21h8M12 17v4"></path>
+            <path d="M9.5 11.5l1.8 1.8 3.5-3.6"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>抖映 (myDV) 登录配对</h1>
+          <p class="subtitle">将你在抖音网页版取得的 Cookie 发送到电视。</p>
+        </div>
+      </div>
+      <div id="timer-pill" class="timer-pill" data-tone="muted" title="二维码会话有效期">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="countdown" class="digits" aria-label="配对剩余时间">
+          <span class="digit-slot"><span class="digit-char" id="d0">0</span></span><span class="digit-slot"><span class="digit-char" id="d1">5</span></span><span>:</span><span class="digit-slot"><span class="digit-char" id="d2">0</span></span><span class="digit-slot"><span class="digit-char" id="d3">0</span></span>
+        </span>
+      </div>
+    </header>
+
+    <div class="telemetry" aria-label="局域网连接信息">
+      <div class="endpoint-wrap">
+        <span class="badge-tag">LAN</span>
+        <span class="endpoint-addr num"><span id="endpoint-host">局域网直连</span><span id="endpoint-port" class="endpoint-port"></span></span>
+      </div>
+      <div id="otp-slots" class="otp-slots" data-armed="false" aria-hidden="true">
+        <span class="otp-cell" id="p0">•</span>
+        <span class="otp-cell" id="p1">•</span>
+        <span class="otp-cell" id="p2">•</span>
+        <span class="otp-cell" id="p3">•</span>
+      </div>
+    </div>
+
+    <div id="stepper" class="stepper" aria-label="配对步骤进度">
+      <div class="stepper-top">
+        <span id="step-caption">步骤引导 · 等待校验会话</span>
+        <span id="step-pct" class="step-pct num">0%</span>
+      </div>
+      <div class="step-track" aria-hidden="true"><div id="step-fill" class="step-fill"></div></div>
+      <ol class="step-list">
+        <li id="st-1" class="step-item" data-state="active"><span class="step-idx num">01</span><span>扫码握手</span></li>
+        <li id="st-2" class="step-item"><span class="step-idx num">02</span><span>复制凭证</span></li>
+        <li id="st-3" class="step-item"><span class="step-idx num">03</span><span>推送电视</span></li>
+      </ol>
+    </div>
+
+    <div id="seg-nav" class="seg-nav" role="tablist" aria-label="配对辅助指南">
+      <span id="seg-pill" class="seg-pill" data-ready="false" aria-hidden="true"></span>
+      <button id="tab-0" class="seg-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-0" tabindex="0">请求头提取</button>
+      <button id="tab-1" class="seg-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-1" tabindex="-1">格式规范</button>
+      <button id="tab-2" class="seg-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-2" tabindex="-1">安全边界</button>
+    </div>
+
+    <div class="seg-panels">
+      <div id="panel-0" class="seg-panel" role="tabpanel" aria-labelledby="tab-0" data-active="true">
+        <ol class="guide-ol">
+          <li>电脑浏览器登录 <strong>douyin.com</strong>，按 <span class="kbd">F12</span> 切至 <strong>Network</strong></li>
+          <li>在筛选框粘贴下方路径并刷新，点击任意一条请求</li>
+          <li>在 <strong>Request Headers</strong> 中复制整段 <strong>Cookie</strong> 值</li>
+        </ol>
+        <div class="code-card">
+          <div class="code-meta">
+            <span class="code-label">Network 筛选路径</span>
+            <code id="filter-snippet" class="code-val">/aweme/v1/web/</code>
+          </div>
+          <button id="copy-filter" class="mini-btn morph-btn" type="button" data-state="idle" aria-label="复制筛选路径">
+            <span class="m-layer m-idle">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              <span>复制</span>
+            </span>
+            <span class="m-layer m-done" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"></path></svg>
+              <span>已复制</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div id="panel-1" class="seg-panel" role="tabpanel" aria-labelledby="tab-1" data-active="false">
+        <p>支持直接粘贴 <span class="kbd">name=value; ...</span> 或带 <span class="kbd">Cookie:</span> 前缀的请求头文本（请确保含 <span class="kbd">sessionid</span> 且无多行换行）。</p>
+        <div class="spec-grid">
+          <div class="spec-box"><span class="spec-k">单次体积上限</span><span class="spec-v num">65,536 B</span></div>
+          <div class="spec-box"><span class="spec-k">局域网请求超时</span><span class="spec-v num">10.0 s</span></div>
+        </div>
+      </div>
+
+      <div id="panel-2" class="seg-panel" role="tabpanel" aria-labelledby="tab-2" data-active="false">
+        <p>配对令牌通过 URL 片段一次性注入并立即从地址栏抹除，仅限同源局域网单次提交，电视接收后立即关闭监听端口。</p>
+      </div>
+    </div>
+
+    <button id="toggle-detail" class="disc-btn" type="button" aria-expanded="false" aria-controls="detail-collapse">
+      <span>查看局域网传输与加密存储说明</span>
+      <svg class="disc-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+    </button>
+    <div id="detail-collapse" class="collapse-grid" aria-hidden="true">
+      <div class="collapse-inner">
+        <div class="sec-note">
+          <span>• 会话保护：64 位随机十六进制令牌 + Origin/Host 双重同源校验</span>
+          <span>• 引用隔离：强制 no-referrer 与 frame-ancestors 'none' 防嵌入泄漏</span>
+          <span>• 落盘安全：提交成功后浏览器即刻销毁本地缓存，电视验证后加密持久化</span>
+        </div>
+      </div>
+    </div>
+
+    <p class="trust-caption">仅在可信局域网内使用。此次局域网传输未加密；电视验证后加密保存。</p>
+
+    <button id="open" class="morph-btn" type="button" data-state="idle">
+      <span class="m-layer m-idle">输入登录 Cookie</span>
+      <span class="m-layer m-done" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"></path></svg>
+        <span>已发送到电视</span>
+      </span>
+    </button>
+
+    <div id="status-wrap" class="status-wrap">
+      <div class="collapse-inner">
+        <p id="status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <form id="form" novalidate>
+    <div class="dlg-head">
+      <h2 id="dialog-title">输入 Cookie</h2>
+      <span class="dlg-step num">STEP 03 / 03</span>
+    </div>
+
+    <div class="label-bar">
+      <label for="cookie">抖音网页版 Cookie</label>
+      <div class="tool-row">
+        <button id="paste-cookie" class="tool-pill morph-btn" type="button" data-state="idle" hidden>
+          <span class="m-layer m-idle">粘贴</span>
+          <span class="m-layer m-done" aria-hidden="true">✓ 已填入</span>
+        </button>
+        <button id="clean-cookie" class="tool-pill morph-btn" type="button" data-state="idle" title="合并多余换行并去除首尾空白">
+          <span class="m-layer m-idle">清洗换行</span>
+          <span class="m-layer m-done" aria-hidden="true">✓ 已整理</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="field-shell" class="field-shell">
+      <textarea id="cookie" maxlength="65536" autocomplete="off" spellcheck="false" placeholder="粘贴包含 sessionid=... 的完整抖音网页版 Cookie" autofocus required></textarea>
+      <div class="field-foot">
+        <span class="num">已识别 <strong id="kv-count">0</strong> 项 · <span id="byte-count">0</span> / 65,536 B</span>
+        <span id="kv-hint" class="kv-hint">等待粘贴</span>
+      </div>
+    </div>
+
+    <div id="error-wrap" class="error-wrap">
+      <div class="collapse-inner">
+        <p id="error" role="alert"></p>
+      </div>
+    </div>
+
+    <footer>
+      <button id="send" class="morph-btn" type="submit" data-state="idle">
+        <span class="m-layer m-idle">发送到电视</span>
+        <span class="m-layer m-loading" aria-hidden="true">
+          <span class="spinner"></span>
+          <span>正在发送…</span>
+        </span>
+        <span class="m-layer m-done" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"></path></svg>
+          <span>已发送到电视</span>
+        </span>
+      </button>
+      <button id="cancel" type="button">取消</button>
+    </footer>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" aria-hidden="true"></div>
+
 <script>
 'use strict';
 const STORAGE_KEY='mydv_pairing_token',TOKEN_PATTERN=/^[0-9a-f]{64}$/;
-const hashToken=location.hash.slice(1),openButton=document.getElementById('open'),dialog=document.getElementById('dialog'),form=document.getElementById('form'),cookie=document.getElementById('cookie'),error=document.getElementById('error'),send=document.getElementById('send'),cancel=document.getElementById('cancel'),status=document.getElementById('status');
+const hashToken=location.hash.slice(1),
+  openButton=document.getElementById('open'),
+  dialog=document.getElementById('dialog'),
+  form=document.getElementById('form'),
+  cookie=document.getElementById('cookie'),
+  error=document.getElementById('error'),
+  send=document.getElementById('send'),
+  cancel=document.getElementById('cancel'),
+  status=document.getElementById('status');
+
+const isRichDom=typeof document.querySelector==='function'&&typeof requestAnimationFrame==='function';
+function reducedMotion(){
+  return Boolean(typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
 let token='';
-if(TOKEN_PATTERN.test(hashToken)){token=hashToken;try{sessionStorage.setItem(STORAGE_KEY,token);}catch{}}else{try{const saved=sessionStorage.getItem(STORAGE_KEY)||'';if(TOKEN_PATTERN.test(saved))token=saved;}catch{}}
+if(TOKEN_PATTERN.test(hashToken)){
+  token=hashToken;
+  try{sessionStorage.setItem(STORAGE_KEY,token);}catch{}
+}else{
+  try{
+    const saved=sessionStorage.getItem(STORAGE_KEY)||'';
+    if(TOKEN_PATTERN.test(saved))token=saved;
+  }catch{}
+}
 history.replaceState(null,'',location.pathname+(location.search||''));
-if(!TOKEN_PATTERN.test(token)){openButton.disabled=true;status.textContent='请从电视上的二维码重新打开此页面。'}
-function messageForStatus(code){if(code===400)return'发送未成功：Cookie 格式无效，请确认已复制完整的抖音网页版 Cookie（含 name=value 项，且不包含换行或非 ASCII 字符）。';if(code===403)return'发送未成功：配对凭证无效或已过期，请重新扫描电视上的二维码打开此页面。';if(code===409)return'发送未成功：此次配对已提交过 Cookie，请在电视上查看验证结果，请勿重复提交。';if(code===413)return'发送未成功：Cookie 内容过长，请检查粘贴内容是否正确。';if(code===429)return'发送未成功：请求过于频繁或错误次数过多，请稍后重试或重新扫描电视二维码。';return'发送未成功。请检查电视配对窗口是否仍打开；若电视已收到，请勿重复提交。';}
-openButton.addEventListener('click',()=>{cookie.value='';error.textContent='';dialog.showModal();if(document.activeElement!==cookie)cookie.focus();});
-cancel.addEventListener('click',()=>{cookie.value='';error.textContent='';dialog.close();});
-dialog.addEventListener('close',()=>{dialog.returnValue='';});
-dialog.addEventListener('cancel',e=>{if(send.disabled)e.preventDefault();else{cookie.value='';error.textContent='';}});
-form.addEventListener('submit',async event=>{event.preventDefault();const raw=cookie.value.trim();if(!raw){error.textContent='请先粘贴抖音网页版 Cookie。';return;}error.textContent='';send.disabled=true;cancel.disabled=true;send.textContent='正在发送…';let timer=null,signal;if(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'){signal=AbortSignal.timeout(10000);}else{const controller=new AbortController();timer=setTimeout(()=>controller.abort(),10000);signal=controller.signal;}let failureMessage=messageForStatus(0);try{const response=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,cookie:raw}),signal,credentials:'omit'});if(!response.ok){failureMessage=messageForStatus(response.status);throw new Error('http');}const result=await response.json();if(!result||!result.success)throw new Error('rejected');try{sessionStorage.removeItem(STORAGE_KEY);}catch{}fetch('/api/acknowledge',{method:'POST',headers:{'X-Pairing-Token':token},credentials:'omit',keepalive:true}).catch(()=>{});cookie.value='';error.textContent='';dialog.close();openButton.disabled=true;status.textContent='电视已收到登录信息，请在电视上查看验证结果。此配对已结束。';}catch(err){if(err&&(err.name==='TimeoutError'||err.name==='AbortError'))failureMessage='发送未成功：连接电视超时，请确认手机与电视处于同一局域网且电视配对窗口仍打开。';error.textContent=failureMessage;status.textContent=failureMessage;}finally{if(timer!==null)clearTimeout(timer);send.textContent='发送到电视';send.disabled=false;cancel.disabled=false;}});
-</script></html>
+
+const statusWrap=isRichDom?document.getElementById('status-wrap'):null;
+const errorWrap=isRichDom?document.getElementById('error-wrap'):null;
+const fieldShell=isRichDom?document.getElementById('field-shell'):null;
+const stepper=isRichDom?document.getElementById('stepper'):null;
+const stepCaption=isRichDom?document.getElementById('step-caption'):null;
+const stepPct=isRichDom?document.getElementById('step-pct'):null;
+const stepFill=isRichDom?document.getElementById('step-fill'):null;
+const otpSlots=isRichDom?document.getElementById('otp-slots'):null;
+const timerPill=isRichDom?document.getElementById('timer-pill'):null;
+const kvCountEl=isRichDom?document.getElementById('kv-count'):null;
+const byteCountEl=isRichDom?document.getElementById('byte-count'):null;
+const kvHintEl=isRichDom?document.getElementById('kv-hint'):null;
+const toastEl=isRichDom?document.getElementById('toast'):null;
+
+let currentPct=0,pctRaf=0,currentKv=0,kvRaf=0,toastTimer=null,countdownTimer=null,pairedDone=false;
+
+function animateInt(from,to,onUpdate,assignRaf){
+  if(!isRichDom||reducedMotion()||from===to){
+    onUpdate(to);
+    return;
+  }
+  const start=Date.now(),dur=200;
+  function tick(){
+    const t=Math.min(1,(Date.now()-start)/dur);
+    const eased=1-Math.pow(1-t,3);
+    onUpdate(Math.round(from+(to-from)*eased));
+    if(t<1)assignRaf(requestAnimationFrame(tick));
+  }
+  assignRaf(requestAnimationFrame(tick));
+}
+
+function setBtnState(btn,state,fallbackText){
+  if(btn&&btn.dataset){
+    btn.dataset.state=state;
+    if(typeof btn.setAttribute==='function'){
+      if(state==='loading')btn.setAttribute('aria-busy','true');
+      else btn.removeAttribute('aria-busy');
+    }
+    if(typeof btn.querySelectorAll==='function'){
+      const activeCls='m-'+state;
+      btn.querySelectorAll('.m-layer').forEach(layer=>{
+        const active=layer.classList.contains(activeCls);
+        if(active)layer.removeAttribute('aria-hidden');
+        else layer.setAttribute('aria-hidden','true');
+      });
+    }
+  }else if(btn&&typeof fallbackText==='string'){
+    btn.textContent=fallbackText;
+  }
+}
+
+function setStatus(msg,tone){
+  status.textContent=msg;
+  if(statusWrap){
+    statusWrap.classList.toggle('is-open',Boolean(msg));
+    if(tone)statusWrap.dataset.tone=tone;
+    else delete statusWrap.dataset.tone;
+  }
+}
+
+function setError(msg,shake){
+  error.textContent=msg;
+  if(errorWrap)errorWrap.classList.toggle('is-open',Boolean(msg));
+  if(fieldShell){
+    fieldShell.classList.toggle('is-invalid',Boolean(msg));
+    if(msg&&shake&&!reducedMotion()){
+      fieldShell.classList.remove('is-shaking');
+      void fieldShell.offsetWidth;
+      fieldShell.classList.add('is-shaking');
+    }
+  }
+}
+
+function setStepProgress(activeStep,done){
+  if(!isRichDom)return;
+  const st1=document.getElementById('st-1'),st2=document.getElementById('st-2'),st3=document.getElementById('st-3');
+  const items=[st1,st2,st3];
+  items.forEach((item,idx)=>{
+    if(!item)return;
+    const stepNum=idx+1;
+    if(done||stepNum<activeStep)item.dataset.state='done';
+    else if(stepNum===activeStep)item.dataset.state='active';
+    else delete item.dataset.state;
+  });
+  const nextPct=done?100:(activeStep<=0?0:(activeStep===1?33:(activeStep===2?66:88)));
+  if(stepFill)stepFill.style.transform='scaleX('+(nextPct/100)+')';
+  if(stepper){
+    if(done)stepper.dataset.done='true';
+    else delete stepper.dataset.done;
+  }
+  if(stepCaption){
+    stepCaption.textContent=done
+      ?'配对完成 · 电视正在验证会话'
+      :(activeStep<=0?'待扫码 · 缺少有效配对凭证':(activeStep===2?'就绪 · 请提取并输入抖音 Cookie':'推送中 · 正在校验并传输至电视'));
+  }
+  if(stepPct){
+    if(pctRaf)cancelAnimationFrame(pctRaf);
+    const startVal=currentPct;
+    animateInt(startVal,nextPct,v=>{
+      currentPct=v;
+      stepPct.textContent=v+'%';
+    },id=>{pctRaf=id;});
+  }
+}
+
+function showToast(text){
+  if(!toastEl)return;
+  toastEl.textContent=text;
+  toastEl.dataset.open='true';
+  toastEl.setAttribute('aria-hidden','false');
+  if(toastTimer)clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{
+    toastEl.dataset.open='false';
+    toastEl.setAttribute('aria-hidden','true');
+  },1800);
+}
+
+function updateDigit(id,ch){
+  const el=document.getElementById(id);
+  if(!el||el.textContent===ch)return;
+  if(reducedMotion()){
+    el.textContent=ch;
+    return;
+  }
+  el.classList.add('is-rolling');
+  setTimeout(()=>{
+    el.textContent=ch;
+    el.classList.remove('is-rolling');
+  },90);
+}
+
+function stopCountdown(completed){
+  if(countdownTimer){
+    clearInterval(countdownTimer);
+    countdownTimer=null;
+  }
+  if(!timerPill)return;
+  if(completed){
+    timerPill.dataset.tone='ok';
+    const cd=document.getElementById('countdown');
+    if(cd)cd.textContent='已送达';
+  }
+}
+
+const hasValidToken=TOKEN_PATTERN.test(token);
+if(!hasValidToken){
+  openButton.disabled=true;
+  setStatus('请从电视上的二维码重新打开此页面。','warn');
+  setStepProgress(0,false);
+}else{
+  setStepProgress(2,false);
+}
+
+if(isRichDom){
+  const hostEl=document.getElementById('endpoint-host'),portEl=document.getElementById('endpoint-port');
+  const hostname=location.hostname||'局域网直连',port=location.port||'';
+  if(hostEl)hostEl.textContent=hostname;
+  if(portEl)portEl.textContent=port?(':'+port):'';
+  const portChars=(port||'LAN!').padStart(4,'0').slice(-4);
+  for(let i=0;i<4;i++){
+    const cell=document.getElementById('p'+i);
+    if(cell)cell.textContent=hasValidToken?(port?portChars[i]:'✓'):'•';
+  }
+  if(otpSlots)otpSlots.dataset.armed=hasValidToken?'true':'false';
+
+  if(hasValidToken&&timerPill){
+    timerPill.dataset.tone='ok';
+    const deadline=Date.now()+300000;
+    countdownTimer=setInterval(()=>{
+      const rem=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+      const mm=String(Math.floor(rem/60)).padStart(2,'0');
+      const ss=String(rem%60).padStart(2,'0');
+      updateDigit('d0',mm[0]);
+      updateDigit('d1',mm[1]);
+      updateDigit('d2',ss[0]);
+      updateDigit('d3',ss[1]);
+      if(rem<=60&&rem>0)timerPill.dataset.tone='warn';
+      if(rem<=0){
+        clearInterval(countdownTimer);
+        countdownTimer=null;
+        timerPill.dataset.tone='warn';
+      }
+    },1000);
+  }
+
+  // Shared Sliding Pill Indicator (first-frame transition disabled)
+  const segPill=document.getElementById('seg-pill');
+  const tabs=[0,1,2].map(i=>document.getElementById('tab-'+i)).filter(Boolean);
+  const panels=[0,1,2].map(i=>document.getElementById('panel-'+i)).filter(Boolean);
+  let activeTabIdx=0;
+
+  function syncPill(idx,immediate){
+    const btn=tabs[idx];
+    if(!segPill||!btn)return;
+    if(immediate)segPill.dataset.ready='false';
+    const x=btn.offsetLeft,y=btn.offsetTop,w=btn.offsetWidth,h=btn.offsetHeight;
+    segPill.style.width=w+'px';
+    segPill.style.height=h+'px';
+    segPill.style.transform='translate3d('+x+'px,'+y+'px,0)';
+    if(immediate){
+      requestAnimationFrame(()=>{
+        requestAnimationFrame(()=>{segPill.dataset.ready='true';});
+      });
+    }
+  }
+
+  function selectTab(idx,focusTab){
+    activeTabIdx=idx;
+    tabs.forEach((btn,i)=>{
+      const sel=i===idx;
+      btn.setAttribute('aria-selected',sel?'true':'false');
+      btn.tabIndex=sel?0:-1;
+      if(sel&&focusTab)btn.focus();
+    });
+    panels.forEach((panel,i)=>{
+      panel.dataset.active=i===idx?'true':'false';
+    });
+    syncPill(idx,false);
+  }
+
+  tabs.forEach((btn,idx)=>{
+    btn.addEventListener('click',()=>selectTab(idx,false));
+    btn.addEventListener('keydown',e=>{
+      if(e.key==='ArrowRight'||e.key==='ArrowLeft'||e.key==='Home'||e.key==='End'){
+        e.preventDefault();
+        const next=e.key==='Home'?0:(e.key==='End'?tabs.length-1:(idx+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length);
+        selectTab(next,true);
+      }
+    });
+  });
+  syncPill(0,true);
+  if(typeof ResizeObserver==='function'){
+    const segNav=document.getElementById('seg-nav');
+    if(segNav)new ResizeObserver(()=>syncPill(activeTabIdx,true)).observe(segNav);
+  }else if(typeof window.addEventListener==='function'){
+    window.addEventListener('resize',()=>syncPill(activeTabIdx,true));
+  }
+
+  // Zero-jump 0fr -> 1fr disclosure
+  const toggleDetail=document.getElementById('toggle-detail'),detailCollapse=document.getElementById('detail-collapse');
+  if(toggleDetail&&detailCollapse){
+    toggleDetail.addEventListener('click',()=>{
+      const open=toggleDetail.getAttribute('aria-expanded')!=='true';
+      toggleDetail.setAttribute('aria-expanded',open?'true':'false');
+      detailCollapse.setAttribute('aria-hidden',open?'false':'true');
+      detailCollapse.classList.toggle('is-open',open);
+    });
+  }
+
+  // 00:05 Code Copy Card with LAN HTTP fallback
+  const copyBtn=document.getElementById('copy-filter'),snippetEl=document.getElementById('filter-snippet');
+  let copyResetTimer=null;
+  async function copyTextSafe(text){
+    if(typeof navigator!=='undefined'&&navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+      try{await navigator.clipboard.writeText(text);return true;}catch{}
+    }
+    try{
+      const ta=document.createElement('textarea');
+      ta.value=text;
+      ta.setAttribute('readonly','');
+      ta.style.position='fixed';
+      ta.style.opacity='0';
+      ta.style.pointerEvents='none';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0,text.length);
+      const ok=document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    }catch{return false;}
+  }
+  if(copyBtn&&snippetEl){
+    copyBtn.addEventListener('click',async()=>{
+      const ok=await copyTextSafe(snippetEl.textContent||'/aweme/v1/web/');
+      if(ok){
+        setBtnState(copyBtn,'done');
+        showToast('已复制 Network 筛选路径');
+        if(copyResetTimer)clearTimeout(copyResetTimer);
+        copyResetTimer=setTimeout(()=>setBtnState(copyBtn,'idle'),1600);
+      }else{
+        showToast('当前浏览器限制自动复制，请长按文本复制');
+      }
+    });
+  }
+
+  // Live Cookie Inspector & Format Cleaner
+  function inspectCookieInput(){
+    const val=cookie.value||'';
+    const bytes=typeof TextEncoder==='function'?new TextEncoder().encode(val).length:val.length;
+    if(byteCountEl)byteCountEl.textContent=bytes.toLocaleString('en-US');
+    const trimmed=val.trim().replace(/^cookie:\s*/i,'');
+    let pairs=0,hasSession=false;
+    if(trimmed){
+      const parts=trimmed.split(';');
+      for(let i=0;i<parts.length;i++){
+        const seg=parts[i].trim();
+        const eq=seg.indexOf('=');
+        if(eq>0){
+          pairs++;
+          const k=seg.slice(0,eq).trim().toLowerCase();
+          if(k==='sessionid'||k==='sessionid_ss')hasSession=true;
+        }
+      }
+    }
+    if(kvCountEl){
+      if(kvRaf)cancelAnimationFrame(kvRaf);
+      const fromKv=currentKv;
+      animateInt(fromKv,pairs,v=>{
+        currentKv=v;
+        kvCountEl.textContent=String(v);
+      },id=>{kvRaf=id;});
+    }
+    if(kvHintEl){
+      if(!trimmed){
+        kvHintEl.textContent='等待粘贴';
+        delete kvHintEl.dataset.tone;
+      }else if(/[\r\n]/.test(trimmed)){
+        kvHintEl.textContent='含换行符 · 点右上清洗';
+        kvHintEl.dataset.tone='warn';
+      }else if(/[^\x20-\x7e]/.test(trimmed)){
+        kvHintEl.textContent='含非 ASCII 字符';
+        kvHintEl.dataset.tone='warn';
+      }else if(hasSession){
+        kvHintEl.textContent='已检出 sessionid ✓';
+        kvHintEl.dataset.tone='ok';
+      }else if(pairs>0){
+        kvHintEl.textContent='已识别键值格式';
+        delete kvHintEl.dataset.tone;
+      }else{
+        kvHintEl.textContent='未识别 name=value';
+        kvHintEl.dataset.tone='warn';
+      }
+    }
+  }
+
+  cookie.addEventListener('input',()=>{
+    if(fieldShell&&fieldShell.classList.contains('is-invalid')&&cookie.value.trim()){
+      fieldShell.classList.remove('is-invalid');
+    }
+    inspectCookieInput();
+  });
+
+  const cleanBtn=document.getElementById('clean-cookie');
+  let cleanResetTimer=null;
+  if(cleanBtn){
+    cleanBtn.addEventListener('click',()=>{
+      const rawVal=cookie.value;
+      if(!rawVal.trim()){
+        cookie.focus();
+        setError('请先粘贴抖音网页版 Cookie。',true);
+        return;
+      }
+      const cleaned=rawVal
+        .replace(/^\s*cookie:\s*/i,'')
+        .replace(/[\r\n]+/g,'; ')
+        .replace(/;\s*;+/g,'; ')
+        .replace(/^[;\s]+|[;\s]+$/g,'');
+      cookie.value=cleaned;
+      setError('',false);
+      inspectCookieInput();
+      setBtnState(cleanBtn,'done');
+      showToast('已清理换行与多余空白');
+      if(cleanResetTimer)clearTimeout(cleanResetTimer);
+      cleanResetTimer=setTimeout(()=>setBtnState(cleanBtn,'idle'),1400);
+      cookie.focus();
+    });
+  }
+
+  const pasteBtn=document.getElementById('paste-cookie');
+  let pasteResetTimer=null;
+  if(pasteBtn&&typeof navigator!=='undefined'&&navigator.clipboard&&typeof navigator.clipboard.readText==='function'&&window.isSecureContext){
+    pasteBtn.hidden=false;
+    pasteBtn.addEventListener('click',async()=>{
+      try{
+        const clip=await navigator.clipboard.readText();
+        if(clip){
+          cookie.value=clip;
+          setError('',false);
+          inspectCookieInput();
+          setBtnState(pasteBtn,'done');
+          showToast('已从剪贴板填入');
+          if(pasteResetTimer)clearTimeout(pasteResetTimer);
+          pasteResetTimer=setTimeout(()=>setBtnState(pasteBtn,'idle'),1400);
+        }
+        cookie.focus();
+      }catch{
+        cookie.focus();
+        showToast('请长按或按 Ctrl/⌘+V 粘贴');
+      }
+    });
+  }
+
+  window.__resetInspector=inspectCookieInput;
+}
+
+function resetFormUi(){
+  cookie.value='';
+  setError('',false);
+  if(!pairedDone)setBtnState(send,'idle','发送到电视');
+  if(isRichDom&&typeof window.__resetInspector==='function')window.__resetInspector();
+}
+
+function messageForStatus(code){
+  if(code===400)return'发送未成功：Cookie 格式无效，请确认已复制完整的抖音网页版 Cookie（含 name=value 项，且不包含换行或非 ASCII 字符）。';
+  if(code===403)return'发送未成功：配对凭证无效或已过期，请重新扫描电视上的二维码打开此页面。';
+  if(code===409)return'发送未成功：此次配对已提交过 Cookie，请在电视上查看验证结果，请勿重复提交。';
+  if(code===413)return'发送未成功：Cookie 内容过长，请检查粘贴内容是否正确。';
+  if(code===429)return'发送未成功：请求过于频繁或错误次数过多，请稍后重试或重新扫描电视二维码。';
+  return'发送未成功。请检查电视配对窗口是否仍打开；若电视已收到，请勿重复提交。';
+}
+
+openButton.addEventListener('click',()=>{
+  resetFormUi();
+  setStepProgress(3,false);
+  dialog.showModal();
+  if(document.activeElement!==cookie)cookie.focus();
+});
+
+cancel.addEventListener('click',()=>{
+  resetFormUi();
+  if(!pairedDone&&TOKEN_PATTERN.test(token))setStepProgress(2,false);
+  dialog.close();
+});
+
+dialog.addEventListener('close',()=>{
+  dialog.returnValue='';
+  if(!pairedDone&&TOKEN_PATTERN.test(token))setStepProgress(2,false);
+});
+
+dialog.addEventListener('cancel',e=>{
+  if(send.disabled)e.preventDefault();
+  else resetFormUi();
+});
+
+form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(pairedDone)return;
+  const raw=cookie.value.trim();
+  if(!raw){
+    setError('请先粘贴抖音网页版 Cookie。',true);
+    return;
+  }
+  setError('',false);
+  send.disabled=true;
+  cancel.disabled=true;
+  setBtnState(send,'loading','正在发送…');
+  let timer=null,signal;
+  if(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'){
+    signal=AbortSignal.timeout(10000);
+  }else{
+    const controller=new AbortController();
+    timer=setTimeout(()=>controller.abort(),10000);
+    signal=controller.signal;
+  }
+  let failureMessage=messageForStatus(0),succeeded=false;
+  try{
+    const response=await fetch('/api/submit',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({token,cookie:raw}),
+      signal,
+      credentials:'omit'
+    });
+    if(!response.ok){
+      failureMessage=messageForStatus(response.status);
+      throw new Error('http');
+    }
+    const result=await response.json();
+    if(!result||!result.success)throw new Error('rejected');
+    succeeded=true;
+    pairedDone=true;
+    try{sessionStorage.removeItem(STORAGE_KEY);}catch{}
+    fetch('/api/acknowledge',{
+      method:'POST',
+      headers:{'X-Pairing-Token':token},
+      credentials:'omit',
+      keepalive:true
+    }).catch(()=>{});
+    cookie.value='';
+    setError('',false);
+    if(isRichDom&&typeof window.__resetInspector==='function')window.__resetInspector();
+    openButton.disabled=true;
+    setBtnState(send,'done','已发送到电视');
+    setBtnState(openButton,'done','已发送到电视');
+    setStatus('电视已收到登录信息，请在电视上查看验证结果。此配对已结束。','ok');
+    setStepProgress(3,true);
+    stopCountdown(true);
+    if(otpSlots)otpSlots.dataset.paired='true';
+    if(isRichDom&&!reducedMotion()){
+      setTimeout(()=>{
+        dialog.close();
+        send.disabled=false;
+        cancel.disabled=false;
+      },240);
+    }else{
+      dialog.close();
+    }
+  }catch(err){
+    if(err&&(err.name==='TimeoutError'||err.name==='AbortError')){
+      failureMessage='发送未成功：连接电视超时，请确认手机与电视处于同一局域网且电视配对窗口仍打开。';
+    }
+    setError(failureMessage,true);
+    setStatus(failureMessage,'error');
+  }finally{
+    if(timer!==null)clearTimeout(timer);
+    if(!succeeded){
+      setBtnState(send,'idle','发送到电视');
+      send.disabled=false;
+      cancel.disabled=false;
+    }else if(!isRichDom||reducedMotion()){
+      send.disabled=false;
+      cancel.disabled=false;
+    }
+  }
+});
+</script>
+</html>
