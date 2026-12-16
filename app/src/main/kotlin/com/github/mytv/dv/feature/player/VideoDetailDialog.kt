@@ -3,6 +3,7 @@ package com.github.mytv.dv.feature.player
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,7 +34,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.mytv.dv.domain.model.UserProfile
 import com.github.mytv.dv.domain.model.VideoItem
@@ -322,57 +326,69 @@ fun VideoDetailDialog(
                         color = if (isDark) TvCinemaTokens.DarkElevated else MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val isCompact = maxWidth < 500.dp
                             Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 12.dp)
-                                    .clearAndSetSemantics {},
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                TvUserAvatar(
-                                    avatarUrls = author.avatarUrls,
-                                    nickname = author.nickname,
-                                    size = 44.dp,
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = authorDisplay,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        if (author.isFollowed) {
-                                            MetaTag("已关注")
-                                        }
-                                    }
-                                    Text(
-                                        text = "点击右侧按钮浏览全部作品",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clearAndSetSemantics {},
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TvUserAvatar(
+                                        avatarUrls = author.avatarUrls,
+                                        nickname = author.nickname,
+                                        size = 44.dp,
                                     )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = authorDisplay,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (author.isFollowed) {
+                                                MetaTag("已关注")
+                                            }
+                                        }
+                                        Text(
+                                            text = "点击右侧按钮浏览全部作品",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
+                                TvActionButton(
+                                    text = if (isCompact) "查看作品" else "查看 ${author.nickname} 的作品",
+                                    isPrimary = !hasQuickActionBar,
+                                    onClick = { onAuthor(author) },
+                                    modifier = (if (!hasQuickActionBar && error == null) {
+                                        Modifier.focusRequester(primaryFocus)
+                                    } else {
+                                        Modifier
+                                    }).semantics {
+                                        contentDescription = "查看 $authorDisplay 的作品"
+                                    },
+                                )
                             }
-                            TvActionButton(
-                                text = "查看 ${author.nickname} 的作品",
-                                isPrimary = !hasQuickActionBar,
-                                onClick = { onAuthor(author) },
-                                modifier = if (!hasQuickActionBar && error == null) {
-                                    Modifier.focusRequester(primaryFocus)
-                                } else {
-                                    Modifier
-                                },
-                            )
                         }
                     }
                 }

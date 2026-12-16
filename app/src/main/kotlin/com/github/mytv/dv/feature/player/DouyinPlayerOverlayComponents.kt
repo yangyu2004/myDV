@@ -32,12 +32,17 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -238,6 +243,7 @@ internal fun BoxScope.DouyinPlayerClockBadge(
         exit = fadeOut(animationSpec = tween(durationMillis = 200)),
         modifier = Modifier
             .align(Alignment.TopEnd)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
             .padding(top = 24.dp, end = 28.dp)
             .clearAndSetSemantics {},
     ) {
@@ -392,6 +398,7 @@ internal fun BoxScope.DouyinActionToastPill(banner: PlayerActionBanner?) {
         exit = fadeOut(animationSpec = tween(durationMillis = 240)),
         modifier = Modifier
             .align(Alignment.TopCenter)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(top = 32.dp)
             .clearAndSetSemantics {},
     ) {

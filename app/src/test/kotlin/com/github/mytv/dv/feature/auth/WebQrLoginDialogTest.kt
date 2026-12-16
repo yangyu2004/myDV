@@ -50,6 +50,13 @@ class WebQrLoginDialogTest {
     }
 
     @Test
+    fun qrProbeRejectsContentRichPagesWithoutQrLoginUi() {
+        assertTrue(hasQrLoginUiFromProbe("1"))
+        assertFalse(hasQrLoginUiFromProbe("0"))
+        assertFalse(hasQrLoginUiFromProbe(""))
+    }
+
+    @Test
     fun resolveCompatibilityBannerTextProvidesAccurateFeedback() {
         val missingText = resolveCompatibilityBannerText(
             isWebViewMissing = true,

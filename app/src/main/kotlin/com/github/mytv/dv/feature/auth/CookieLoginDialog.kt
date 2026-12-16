@@ -1,13 +1,16 @@
 package com.github.mytv.dv.feature.auth
 
+import android.view.KeyEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -21,6 +24,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -42,6 +46,8 @@ fun CookieLoginDialog(
     // Credentials are deliberately not saved through rememberSaveable or saved instance state.
     var cookieHeader by remember { mutableStateOf("") }
     val inputFocus = remember { FocusRequester() }
+    val inputDownFocus = remember { FocusRequester() }
+    val hasAlternativeActions = onSwitchToWebQr != null || onSwitchToPairing != null
     val submitCookie = { if (!isLoading && cookieHeader.isNotBlank()) onSubmit(cookieHeader) }
 
     TvModalDialog(
@@ -58,12 +64,18 @@ fun CookieLoginDialog(
         dismissButton = {
             TvActionButton(
                 text = "取消",
+                modifier = if (hasAlternativeActions) Modifier else Modifier.focusRequester(inputDownFocus),
                 enabled = !isLoading,
                 onClick = onDismiss,
             )
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(
                 text = "粘贴你从抖音网页版取得的 Cookie。验证成功后加密保存在本机。",
                 style = MaterialTheme.typography.bodyMedium,
@@ -80,7 +92,22 @@ fun CookieLoginDialog(
                 keyboardActions = KeyboardActions(onDone = { submitCookie() }),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(inputFocus),
+                    .focusRequester(inputFocus)
+                    .onPreviewKeyEvent { event ->
+                        val native = event.nativeKeyEvent
+                        if (native.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            when (native.action) {
+                                KeyEvent.ACTION_DOWN -> {
+                                    if (!isLoading) runCatching { inputDownFocus.requestFocus() }
+                                    true
+                                }
+                                KeyEvent.ACTION_UP -> true
+                                else -> false
+                            }
+                        } else {
+                            false
+                        }
+                    },
                 maxLines = 4,
                 isError = error != null,
             )
@@ -98,6 +125,7 @@ fun CookieLoginDialog(
                     if (onSwitchToWebQr != null) {
                         TvActionButton(
                             text = "切换网页直扫登录",
+                            modifier = Modifier.focusRequester(inputDownFocus),
                             enabled = !isLoading,
                             onClick = onSwitchToWebQr,
                         )
@@ -105,6 +133,7 @@ fun CookieLoginDialog(
                     if (onSwitchToPairing != null) {
                         TvActionButton(
                             text = "手机扫码登录",
+                            modifier = if (onSwitchToWebQr == null) Modifier.focusRequester(inputDownFocus) else Modifier,
                             enabled = !isLoading,
                             onClick = onSwitchToPairing,
                         )

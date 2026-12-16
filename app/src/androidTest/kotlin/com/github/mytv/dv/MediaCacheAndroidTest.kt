@@ -22,10 +22,14 @@ import java.net.InetAddress
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
 class MediaCacheAndroidTest {
+    private companion object {
+        const val TEST_CACHE_CAPACITY_BYTES = 200L * 1024 * 1024
+    }
+
     @Test fun realCapacityEvictsColdSpansKeepsRecentlyReadMediaAndRefetchesEvictedBytes() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val directory = File(context.cacheDir, "eviction-${System.nanoTime()}")
-        val cache = MediaCache(context, directory)
+        val cache = MediaCache(context, directory, maxCacheBytes = TEST_CACHE_CAPACITY_BYTES)
         val bytes = ByteArray(2 * 1024 * 1024) { (it % 251).toByte() }
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
@@ -38,7 +42,7 @@ class MediaCacheAndroidTest {
         fun cacheMedia(index: Int) {
             CacheWriter(cache.createDataSourceFactory().createDataSource(),
                 DataSpec.Builder().setUri(url(index)).build(), null, null).cache()
-            assertTrue(cache.sizeBytes <= 200L * 1024 * 1024)
+            assertTrue(cache.sizeBytes <= TEST_CACHE_CAPACITY_BYTES)
         }
         fun readAndCheck(index: Int) {
             val source = cache.createDataSourceFactory().createDataSource()
@@ -58,9 +62,9 @@ class MediaCacheAndroidTest {
             } finally { source.close() }
         }
         try {
-            // Exercise the actual 200 MiB production capacity, not a scaled substitute.
+            // Use a fixed capacity so eviction coverage does not depend on device memory tiering.
             repeat(100, ::cacheMedia)
-            assertEquals(200L * 1024 * 1024, cache.sizeBytes)
+            assertEquals(TEST_CACHE_CAPACITY_BYTES, cache.sizeBytes)
             val beforeTouch = server.requestCount
             readAndCheck(0)
             assertEquals("Touching a complete cached resource must not use the network", beforeTouch, server.requestCount)
@@ -68,12 +72,12 @@ class MediaCacheAndroidTest {
             assertEquals(bytes.size.toLong(), cache.getCachedByteCount(url(0)))
             assertEquals(0L, cache.getCachedByteCount(url(1)))
             assertEquals(bytes.size.toLong(), cache.getCachedByteCount(url(104)))
-            assertEquals(200L * 1024 * 1024, cache.sizeBytes)
+            assertEquals(TEST_CACHE_CAPACITY_BYTES, cache.sizeBytes)
             val beforeReload = server.requestCount
             readAndCheck(1)
             assertEquals(beforeReload + 1, server.requestCount)
             assertEquals(bytes.size.toLong(), cache.getCachedByteCount(url(1)))
-            assertTrue(cache.sizeBytes <= 200L * 1024 * 1024)
+            assertTrue(cache.sizeBytes <= TEST_CACHE_CAPACITY_BYTES)
         } finally {
             server.shutdown()
             cache.close()

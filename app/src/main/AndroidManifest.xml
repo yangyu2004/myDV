@@ -8,6 +8,7 @@
         android:label="${appLabel}"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false"

@@ -999,6 +999,13 @@ form footer{display:flex;flex-wrap:wrap;gap:10px}
 <script>
 'use strict';
 const STORAGE_KEY='mydv_pairing_token',TOKEN_PATTERN=/^[0-9a-f]{64}$/;
+const SERVER_NOW_MS=__SERVER_NOW_MS__;
+const SERVER_EXPIRES_AT_MS=__SERVER_EXPIRES_AT_MS__;
+const MAX_COOKIE_BYTES=65536;
+const COOKIE_TOO_LARGE_MESSAGE='Cookie 超过 65,536 B 上限，请删除多余内容后再试。';
+const PAIRING_EXPIRED_MESSAGE='配对已过期，请在电视上重新生成二维码。';
+const PAGE_START_WALL_MS=Date.now();
+const PAGE_START_MONOTONIC_MS=typeof performance==='object'&&typeof performance.now==='function'?performance.now():0;
 const hashToken=location.hash.slice(1),
   openButton=document.getElementById('open'),
   dialog=document.getElementById('dialog'),
@@ -1040,7 +1047,25 @@ const byteCountEl=isRichDom?document.getElementById('byte-count'):null;
 const kvHintEl=isRichDom?document.getElementById('kv-hint'):null;
 const toastEl=isRichDom?document.getElementById('toast'):null;
 
-let currentPct=0,pctRaf=0,currentKv=0,kvRaf=0,toastTimer=null,countdownTimer=null,pairedDone=false;
+let currentPct=0,pctRaf=0,currentKv=0,kvRaf=0,toastTimer=null,countdownTimer=null,pairedDone=false,
+  pairingExpired=false,isSubmitting=false,cookieTooLarge=false;
+
+function utf8ByteLength(value){
+  if(typeof TextEncoder==='function')return new TextEncoder().encode(value).length;
+  let bytes=0;
+  for(const char of value){
+    const codePoint=char.codePointAt(0);
+    bytes+=codePoint<=0x7f?1:(codePoint<=0x7ff?2:(codePoint<=0xffff?3:4));
+  }
+  return bytes;
+}
+
+function pairingRemainingMillis(){
+  const elapsed=PAGE_START_MONOTONIC_MS>0&&typeof performance==='object'&&typeof performance.now==='function'
+    ?performance.now()-PAGE_START_MONOTONIC_MS
+    :Date.now()-PAGE_START_WALL_MS;
+  return Math.max(0,SERVER_EXPIRES_AT_MS-SERVER_NOW_MS-elapsed);
+}
 
 function animateInt(from,to,onUpdate,assignRaf){
   if(!isRichDom||reducedMotion()||from===to){
@@ -1170,6 +1195,25 @@ function stopCountdown(completed){
   }
 }
 
+function expirePairing(){
+  if(pairingExpired||pairedDone)return;
+  pairingExpired=true;
+  stopCountdown(false);
+  if(timerPill)timerPill.dataset.tone='warn';
+  openButton.disabled=true;
+  cookie.disabled=true;
+  send.disabled=true;
+  const cleanButton=document.getElementById('clean-cookie');
+  const pasteButton=document.getElementById('paste-cookie');
+  if(cleanButton)cleanButton.disabled=true;
+  if(pasteButton)pasteButton.disabled=true;
+  if(dialog.open)setError(PAIRING_EXPIRED_MESSAGE,false);
+  setStatus(PAIRING_EXPIRED_MESSAGE,'warn');
+  setStepProgress(0,false);
+  if(stepCaption)stepCaption.textContent='配对已过期 · 请在电视上重新生成二维码';
+  if(stepPct)stepPct.textContent='0%';
+}
+
 const hasValidToken=TOKEN_PATTERN.test(token);
 if(!hasValidToken){
   openButton.disabled=true;
@@ -1193,9 +1237,8 @@ if(isRichDom){
 
   if(hasValidToken&&timerPill){
     timerPill.dataset.tone='ok';
-    const deadline=Date.now()+300000;
-    countdownTimer=setInterval(()=>{
-      const rem=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+    const updateCountdown=()=>{
+      const rem=Math.max(0,Math.ceil(pairingRemainingMillis()/1000));
       const mm=String(Math.floor(rem/60)).padStart(2,'0');
       const ss=String(rem%60).padStart(2,'0');
       updateDigit('d0',mm[0]);
@@ -1203,12 +1246,10 @@ if(isRichDom){
       updateDigit('d2',ss[0]);
       updateDigit('d3',ss[1]);
       if(rem<=60&&rem>0)timerPill.dataset.tone='warn';
-      if(rem<=0){
-        clearInterval(countdownTimer);
-        countdownTimer=null;
-        timerPill.dataset.tone='warn';
-      }
-    },1000);
+      if(rem<=0)expirePairing();
+    };
+    updateCountdown();
+    if(!pairingExpired)countdownTimer=setInterval(updateCountdown,1000);
   }
 
   // Shared Sliding Pill Indicator (first-frame transition disabled)
@@ -1314,8 +1355,13 @@ if(isRichDom){
   // Live Cookie Inspector & Format Cleaner
   function inspectCookieInput(){
     const val=cookie.value||'';
-    const bytes=typeof TextEncoder==='function'?new TextEncoder().encode(val).length:val.length;
+    const bytes=utf8ByteLength(val);
+    const wasTooLarge=cookieTooLarge;
+    cookieTooLarge=bytes>MAX_COOKIE_BYTES;
     if(byteCountEl)byteCountEl.textContent=bytes.toLocaleString('en-US');
+    if(cookieTooLarge)setError(COOKIE_TOO_LARGE_MESSAGE,false);
+    else if(wasTooLarge&&error.textContent===COOKIE_TOO_LARGE_MESSAGE)setError('',false);
+    if(!isSubmitting)send.disabled=pairingExpired||pairedDone||cookieTooLarge;
     const trimmed=val.trim().replace(/^cookie:\s*/i,'');
     let pairs=0,hasSession=false;
     if(trimmed){
@@ -1383,6 +1429,11 @@ if(isRichDom){
         .replace(/[\r\n]+/g,'; ')
         .replace(/;\s*;+/g,'; ')
         .replace(/^[;\s]+|[;\s]+$/g,'');
+      if(utf8ByteLength(cleaned)>MAX_COOKIE_BYTES){
+        setError(COOKIE_TOO_LARGE_MESSAGE,false);
+        showToast('清洗后超过 65,536 B，上限内的原文已保留');
+        return;
+      }
       cookie.value=cleaned;
       setError('',false);
       inspectCookieInput();
@@ -1438,6 +1489,7 @@ function messageForStatus(code){
 }
 
 openButton.addEventListener('click',()=>{
+  if(pairingExpired||pairedDone)return;
   resetFormUi();
   setStepProgress(3,false);
   dialog.showModal();
@@ -1446,29 +1498,39 @@ openButton.addEventListener('click',()=>{
 
 cancel.addEventListener('click',()=>{
   resetFormUi();
-  if(!pairedDone&&TOKEN_PATTERN.test(token))setStepProgress(2,false);
   dialog.close();
 });
 
 dialog.addEventListener('close',()=>{
   dialog.returnValue='';
-  if(!pairedDone&&TOKEN_PATTERN.test(token))setStepProgress(2,false);
+  if(!pairedDone&&!pairingExpired&&hasValidToken)setStepProgress(2,false);
 });
 
 dialog.addEventListener('cancel',e=>{
-  if(send.disabled)e.preventDefault();
+  if(isSubmitting)e.preventDefault();
   else resetFormUi();
 });
 
 form.addEventListener('submit',async event=>{
   event.preventDefault();
   if(pairedDone)return;
+  if(pairingExpired){
+    setError(PAIRING_EXPIRED_MESSAGE,false);
+    return;
+  }
   const raw=cookie.value.trim();
   if(!raw){
     setError('请先粘贴抖音网页版 Cookie。',true);
     return;
   }
+  cookieTooLarge=utf8ByteLength(raw)>MAX_COOKIE_BYTES;
+  if(cookieTooLarge){
+    setError(COOKIE_TOO_LARGE_MESSAGE,false);
+    send.disabled=true;
+    return;
+  }
   setError('',false);
+  isSubmitting=true;
   send.disabled=true;
   cancel.disabled=true;
   setBtnState(send,'loading','正在发送…');
@@ -1524,6 +1586,7 @@ form.addEventListener('submit',async event=>{
       dialog.close();
     }
   }catch(err){
+    if(pairingExpired)return;
     if(err&&(err.name==='TimeoutError'||err.name==='AbortError')){
       failureMessage='发送未成功：连接电视超时，请确认手机与电视处于同一局域网且电视配对窗口仍打开。';
     }
@@ -1531,9 +1594,10 @@ form.addEventListener('submit',async event=>{
     setStatus(failureMessage,'error');
   }finally{
     if(timer!==null)clearTimeout(timer);
+    isSubmitting=false;
     if(!succeeded){
       setBtnState(send,'idle','发送到电视');
-      send.disabled=false;
+      send.disabled=pairingExpired||cookieTooLarge;
       cancel.disabled=false;
     }else if(!isRichDom||reducedMotion()){
       send.disabled=false;

@@ -9,11 +9,13 @@ function loadPairingHtml() {
   return readFileSync(new URL('../core/src/main/resources/pairing/index.html', import.meta.url), 'utf8');
 }
 
-function loadPairingScript() {
+function loadPairingScript(serverNow, expiresAt) {
   const html = loadPairingHtml();
   const match = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i);
   assert.ok(match, 'pairing/index.html must contain an inline <script>');
-  return match[1];
+  return match[1]
+    .replace('__SERVER_NOW_MS__', String(serverNow))
+    .replace('__SERVER_EXPIRES_AT_MS__', String(expiresAt));
 }
 
 function createSessionStorage(backing = new Map()) {
@@ -73,11 +75,17 @@ function mountPage(fetch, options = {}) {
           textContent: '',
           onclick: null,
           focusCalls: 0,
+          attributes: new Map(),
+          setAttribute(name, value) { this.attributes.set(name, String(value)); },
+          removeAttribute(name) { this.attributes.delete(name); },
           addEventListener(event, handler) {
             listeners.set(`${id}:${event}`, handler);
           },
-          showModal() {},
-          close() {},
+          showModal() { element.open = true; },
+          close() {
+            element.open = false;
+            listeners.get(`${id}:close`)?.();
+          },
           focus() {
             element.focusCalls++;
             document.activeElement = element;
@@ -100,15 +108,81 @@ function mountPage(fetch, options = {}) {
     clearTimeout,
   });
   context.window = context;
-  vm.runInContext(loadPairingScript(), context);
+  const serverNow = options.serverNow ?? 0;
+  let elapsed = 0;
+  let tick;
+  if (options.countdown) {
+    // Exercise the countdown and progress indicators without waiting for a real timer.
+    document.querySelector = () => null;
+    const getElement = document.getElementById;
+    document.getElementById = id => {
+      const element = getElement(id);
+      element.dataset ??= {};
+      element.style ??= {};
+      element.classList ??= { toggle() {}, remove() {}, contains: () => false };
+      return element;
+    };
+    Object.assign(context, {
+      matchMedia: () => ({ matches: true }),
+      performance: { now: () => 1 + elapsed },
+      requestAnimationFrame: callback => callback(),
+      setInterval(callback) { tick = callback; return 1; },
+      clearInterval() { tick = undefined; },
+    });
+  }
+  vm.runInContext(loadPairingScript(serverNow, options.expiresAt ?? serverNow + 300_000), context);
   return {
     elements,
     location,
     sessionStorage,
+    advance(ms) { elapsed += ms; tick?.(); },
+    cancel: () => listeners.get('cancel:click')(),
+    clean: () => listeners.get('clean-cookie:click')(),
     clickOpen: () => listeners.get('open:click')(),
     submit: () => listeners.get('form:submit')({ preventDefault() {} }),
   };
 }
+
+test('delayed pairing page stays expired after closing the input dialog', () => {
+  const page = mountPage(undefined, { countdown: true, serverNow: 275_000, expiresAt: 300_000 });
+  const get = id => page.elements.get(id);
+  const digits = () => ['d0', 'd1', 'd2', 'd3'].map(id => get(id).textContent).join('');
+  assert.equal(digits(), '0025');
+  page.clickOpen();
+  page.advance(25_000);
+  assert.equal(digits(), '0000');
+  assert.match(get('error').textContent, /配对已过期/);
+  assert.equal(get('send').disabled, true);
+  page.cancel();
+  assert.equal(get('open').disabled, true);
+  assert.match(get('status').textContent, /配对已过期/);
+  assert.match(get('step-caption').textContent, /配对已过期/);
+  assert.equal(get('step-pct').textContent, '0%');
+});
+
+test('cleaning line breaks preserves the input if the result exceeds the limit', () => {
+  const page = mountPage(undefined, { countdown: true });
+  page.clickOpen();
+  const field = page.elements.get('cookie');
+  const original = 'x=1\n'.repeat(16_000) + 'y=2';
+  field.value = original;
+  page.clean();
+  assert.equal(field.value, original);
+  assert.match(page.elements.get('error').textContent, /65,536 B/);
+});
+
+test('the byte limit counts UTF-8 even when the character count fits', async () => {
+  let requests = 0;
+  const page = mountPage(async () => { requests++; return { ok: false }; });
+  const field = page.elements.get('cookie');
+  field.value = '字'.repeat(21_846);
+  await page.submit();
+  assert.equal(requests, 0);
+  assert.match(page.elements.get('error').textContent, /65,536 B/);
+  field.value = 'a'.repeat(65_536);
+  await page.submit();
+  assert.equal(requests, 1);
+});
 
 test('receipt is sent only after success is read and its failure does not contradict receipt', async () => {
   const calls = [];

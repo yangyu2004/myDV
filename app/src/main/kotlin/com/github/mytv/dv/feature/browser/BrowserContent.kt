@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -333,6 +336,7 @@ private fun AccountBrowserContent(
             state.isRestoringPage || state.restorationError != null -> Box(
                 Modifier
                     .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -443,6 +447,7 @@ private fun AccountBrowserContent(
             else -> Column(
                 Modifier
                     .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .onFocusChanged { hasBrowseFocus = it.hasFocus },
             ) {
                 BackHandler(state.hasPreviousPage || state.section != BrowserSection.RECOMMENDED, model::navigateBack)
@@ -623,6 +628,7 @@ private fun ImmersiveFeedStatusView(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .background(Color.Black)
             .padding(24.dp),
         contentAlignment = Alignment.Center,

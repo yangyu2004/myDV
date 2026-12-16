@@ -1,8 +1,11 @@
 package com.github.mytv.dv
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.mytv.dv.auth.pairing.*
 import com.github.mytv.dv.feature.auth.*
@@ -29,6 +32,23 @@ class PairingAndroidTest {
         compose.onNodeWithText(token, substring = true).assertDoesNotExist()
         compose.onNodeWithText("关闭").performClick()
         assertTrue(closed)
+    }
+
+    @Test fun shortPairingDialogKeepsQrAndCloseActionVisible() {
+        val token = "cd".repeat(32)
+        compose.setContent { MaterialTheme {
+            CookiePairingDialog(
+                state = CookiePairingUiState(
+                    isVisible = true,
+                    address = PairingAddress("http://192.168.1.2:9978/#$token", "192.168.1.2:9978"),
+                ),
+                onRetry = {},
+                onDismiss = {},
+                modifier = Modifier.heightIn(max = 300.dp),
+            )
+        } }
+        compose.onNodeWithContentDescription("登录配对二维码").assertIsDisplayed()
+        compose.onNodeWithText("关闭").assertIsDisplayed()
     }
 
     @Test fun ktorPairingEngineReceivesSyntheticCookieOnAndroid() = runBlocking<Unit> {

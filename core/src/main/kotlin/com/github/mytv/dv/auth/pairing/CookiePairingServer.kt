@@ -37,6 +37,7 @@ class CookiePairingServer(
     @Volatile private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     @Volatile private var origin: String? = null
     @Volatile private var expectedHost: String? = null
+    @Volatile private var expiresAtEpochMillis: Long = 0L
 
     suspend fun start(): PairingAddress = lifecycleMutex.withLock {
         val page: String
@@ -102,7 +103,10 @@ class CookiePairingServer(
                         call.response.headers.append("X-Content-Type-Options", "nosniff")
                         call.response.headers.append("X-Frame-Options", "DENY")
                         call.response.headers.append("Content-Security-Policy", CONTENT_SECURITY_POLICY)
-                        call.respondText(page, ContentType.Text.Html)
+                        val responsePage = page
+                            .replace("__SERVER_NOW_MS__", System.currentTimeMillis().toString())
+                            .replace("__SERVER_EXPIRES_AT_MS__", expiresAtEpochMillis.toString())
+                        call.respondText(responsePage, ContentType.Text.Html)
                     } finally {
                         requestPermits.release()
                     }
@@ -155,6 +159,10 @@ class CookiePairingServer(
                         }
                         val cookie = try {
                             val value = (payload["cookie"] as? JsonPrimitive)?.contentOrNull ?: throw IllegalArgumentException()
+                            if (value.toByteArray(Charsets.UTF_8).size > MAX_COOKIE_BYTES) {
+                                call.respondText("""{"success":false}""", ContentType.Application.Json, HttpStatusCode.PayloadTooLarge)
+                                return@post
+                            }
                             SessionCookie.parse(value).also { require(!it.isEmpty) }
                         } catch (_: IllegalArgumentException) {
                             call.respondText("""{"success":false}""", ContentType.Application.Json, HttpStatusCode.BadRequest)
@@ -188,6 +196,7 @@ class CookiePairingServer(
             val port = engine.engine.resolvedConnectors().single().port
             expectedHost = "$host:$port"
             origin = "http://$host:$port"
+            expiresAtEpochMillis = System.currentTimeMillis() + lifetimeMillis
             scope.launch {
                 delay(lifetimeMillis)
                 if (!receivedCookie.isCompleted) receivedCookie.completeExceptionally(PairingExpiredException())
@@ -249,6 +258,7 @@ class CookiePairingServer(
     override fun toString() = "CookiePairingServer([REDACTED])"
     private companion object {
         const val MAX_BODY_BYTES = 128L * 1024
+        const val MAX_COOKIE_BYTES = 65_536
         const val RECEIPT_TIMEOUT_MILLIS = 2_000L
         const val MAX_CONCURRENT_REQUESTS = 4
         const val MAX_FAILED_TOKEN_ATTEMPTS = 10

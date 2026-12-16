@@ -3,18 +3,28 @@ package com.github.mytv.dv
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.mytv.dv.feature.auth.CookieLoginDialog
 import com.github.mytv.dv.feature.browser.SearchDialog
+import com.github.mytv.dv.feature.common.TvActionButton
+import com.github.mytv.dv.feature.common.TvModalDialog
 import com.github.mytv.dv.feature.settings.PlaybackSettings
 import com.github.mytv.dv.feature.settings.PlaybackSettingsDialog
 import org.junit.Assert.*
@@ -23,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class DialogRemoteInputTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -36,6 +47,28 @@ class DialogRemoteInputTest {
         compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("遥控搜索")
         compose.onNode(hasSetTextAction()).performImeAction()
         compose.runOnIdle { assertEquals("遥控搜索", searched) }
+    }
+
+    @Test fun searchDpadDownMovesFocusFromInputToFirstHistoryResult() {
+        compose.setContent { MaterialTheme {
+            SearchDialog("", emptyList(), {}, {}, {}, history = listOf("123"))
+        } }
+        compose.onNode(hasSetTextAction()).assertIsFocused().performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+        compose.onNodeWithText("123").assertIsFocused()
+    }
+
+    @Test fun searchDpadDownMovesFocusToFirstSuggestionWhenHistoryIsEmpty() {
+        compose.setContent { MaterialTheme {
+            SearchDialog("cat", listOf("cat video"), {}, {}, {}, history = emptyList())
+        } }
+        compose.onNode(hasSetTextAction()).assertIsFocused().performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+        compose.onNodeWithText("cat video").assertIsFocused()
     }
 
     @Test fun searchBlankImeActionDoesNotSubmitAndHardwareBackReturnsToItsOpener() {
@@ -72,6 +105,47 @@ class DialogRemoteInputTest {
         compose.onNodeWithText("验证中…").assertIsNotEnabled()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals(1, submissions.size) }
+    }
+
+    @Test fun cookieLoginDpadDownMovesFocusFromInputToLoginAlternatives() {
+        compose.setContent { MaterialTheme {
+            CookieLoginDialog(
+                isLoading = false,
+                error = null,
+                onSubmit = {},
+                onDismiss = {},
+                onSwitchToWebQr = {},
+                onSwitchToPairing = {},
+            )
+        } }
+        compose.onNode(hasSetTextAction()).assertIsFocused().performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+        compose.onNodeWithText("切换网页直扫登录").assertIsFocused()
+    }
+
+    @Test fun modalKeepsActionsVisibleWhenShortOnHeight() {
+        compose.setContent { MaterialTheme {
+            TvModalDialog(
+                title = "播放设置",
+                onDismissRequest = {},
+                modifier = Modifier.heightIn(max = 220.dp),
+                dismissButton = { TvActionButton("取消", onClick = {}) },
+                confirmButton = { TvActionButton("保存", onClick = {}) },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    repeat(12) { Text("设置项 $it") }
+                }
+            }
+        } }
+        compose.onNodeWithText("取消").assertIsDisplayed()
+        compose.onNodeWithText("保存").assertIsDisplayed()
     }
 
     @Test fun settingsOpenOnSelectedQualityAndRemoteChangeRemainsDraftUntilSave() {

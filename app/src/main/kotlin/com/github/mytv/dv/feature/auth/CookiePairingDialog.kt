@@ -2,6 +2,7 @@ package com.github.mytv.dv.feature.auth
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,6 +44,7 @@ fun CookiePairingDialog(
     state: CookiePairingUiState,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     onSwitchToWebQr: (() -> Unit)? = null,
 ) {
     val actionFocus = remember { FocusRequester() }
@@ -57,6 +59,7 @@ fun CookiePairingDialog(
         subtitle = "无需遥控器逐字输入，手机局域网一键推送会话",
         maxWidth = 640.dp,
         onDismissRequest = onDismiss,
+        modifier = modifier,
         confirmButton = if (state.error != null) {
             {
                 TvActionButton(
@@ -77,95 +80,100 @@ fun CookiePairingDialog(
             )
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (state.isStarting) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "正在启动局域网安全配对服务…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clearAndSetSemantics {},
-                    )
-                }
-            }
-
-            state.address?.let { address ->
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color.White,
-                        border = BorderStroke(2.dp, TvCinemaTokens.CoralRed.copy(alpha = 0.55f)),
-                        shadowElevation = 8.dp,
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val isCompactHeight = maxHeight < 250.dp
+            val qrSize = if (isCompactHeight) 100.dp else 180.dp
+            val qrPadding = if (isCompactHeight) 6.dp else 14.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 14.dp),
+            ) {
+                if (state.isStarting) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            QrCodeImage(
-                                value = address.url,
-                                description = "登录配对二维码",
-                                modifier = Modifier.size(180.dp),
-                            )
-                            Text(
-                                text = address.displayAddress,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF232A38),
-                                modifier = Modifier.clearAndSetSemantics {},
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.widthIn(min = 220.dp, max = 340.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.clearAndSetSemantics {},
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            PairingStepItem(step = "1", text = "将手机与电视连接至同一 Wi-Fi 局域网", isDark = isDark)
-                            PairingStepItem(step = "2", text = "用手机相机或浏览器扫描左侧二维码", isDark = isDark)
-                            PairingStepItem(step = "3", text = "在手机网页粘贴抖音 Cookie 并提交即可登录", isDark = isDark)
-                        }
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                         Text(
-                            text = "手机与电视连接同一局域网，扫码后输入 Cookie。二维码五分钟有效。",
+                            text = "正在启动局域网安全配对服务…",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
                 }
-            }
 
-            Text(
-                text = "仅在可信局域网使用；传输未加密，验证成功后加密保存在电视。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                state.address?.let { address ->
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.White,
+                            border = BorderStroke(2.dp, TvCinemaTokens.CoralRed.copy(alpha = 0.55f)),
+                            shadowElevation = 8.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(qrPadding),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 6.dp),
+                            ) {
+                                QrCodeImage(
+                                    value = address.url,
+                                    description = "登录配对二维码",
+                                    modifier = Modifier.size(qrSize),
+                                )
+                                Text(
+                                    text = address.displayAddress,
+                                    style = if (isCompactHeight) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF232A38),
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                )
+                            }
+                        }
 
-            state.error?.let { TvErrorBanner(it) }
-            if (onSwitchToWebQr != null) {
-                TvActionButton(
-                    text = "切换网页直扫登录",
-                    onClick = onSwitchToWebQr,
+                        Column(
+                            modifier = Modifier.widthIn(min = 220.dp, max = 340.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.clearAndSetSemantics {},
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PairingStepItem(step = "1", text = "将手机与电视连接至同一 Wi-Fi 局域网", isDark = isDark)
+                                PairingStepItem(step = "2", text = "用手机相机或浏览器扫描左侧二维码", isDark = isDark)
+                                PairingStepItem(step = "3", text = "在手机网页粘贴抖音 Cookie 并提交即可登录", isDark = isDark)
+                            }
+                            Text(
+                                text = "手机与电视连接同一局域网，扫码后输入 Cookie。二维码五分钟有效。",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "仅在可信局域网使用；传输未加密，验证成功后加密保存在电视。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                state.error?.let { TvErrorBanner(it) }
+                if (onSwitchToWebQr != null) {
+                    TvActionButton(
+                        text = "切换网页直扫登录",
+                        onClick = onSwitchToWebQr,
+                    )
+                }
             }
         }
     }

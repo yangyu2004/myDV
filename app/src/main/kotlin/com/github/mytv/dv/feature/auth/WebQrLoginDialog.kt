@@ -71,8 +71,7 @@ private const val DOUYIN_MAIN_URL = "https://www.douyin.com"
 private const val COOKIE_POLL_INTERVAL_MS = 800L
 internal const val MIN_RECOMMENDED_CHROMIUM_MAJOR = 80
 private const val PAGE_LOAD_WATCHDOG_MS = 15_000L
-private const val DOM_PROBE_DELAY_MS = 2_500L
-private const val MIN_MEANINGFUL_TEXT_LENGTH = 8
+private const val DOM_PROBE_DELAY_MS = 5_000L
 
 internal const val GLOBAL_THIS_SHIM_JS = """
     (function() {
@@ -89,17 +88,16 @@ internal const val GLOBAL_THIS_SHIM_JS = """
 """
 
 /**
- * Returns "<mediaElementCount>:<bodyTextLength>". A loaded SSO page that yields
- * "0:0" (or near-zero text) has not actually rendered anything — its modern JS
- * failed on an old kernel and the QR will never appear.
+ * Returns "1" only when scan instructions and a likely QR element are present.
+ * Content-rich home pages are not successful QR login pages.
  */
 private val SSO_DOM_PROBE_JS = """
     (function(){
         var b=document.body;
-        if(!b)return'0:0';
-        var media=b.querySelectorAll('img,svg,canvas,video,iframe').length;
-        var text=(b.innerText||'').replace(/\s+/g,'').length;
-        return media+':'+text;
+        if(!b)return'0';
+        var hasScanInstruction=/扫码登录|扫码确认|扫描二维码/.test((b.innerText||'').replace(/\s+/g,''));
+        var hasQrElement=!!b.querySelector('[class*="qrcode" i],[id*="qrcode" i],[class*="qr-code" i],[id*="qr-code" i],canvas,img[alt*="二维码"],img[alt*="扫码"]');
+        return hasScanInstruction&&hasQrElement?'1':'0';
     })()
 """.trimIndent()
 
@@ -224,9 +222,8 @@ fun WebQrLoginDialog(
         }
     }
 
-    // Blank-page probe: the SSO shell can finish loading while its JS fails on an
-    // old kernel, painting nothing but white. A finished page with zero media
-    // elements and (near) zero text means the QR will never appear.
+    // A finished homepage is not sufficient evidence that the QR flow rendered.
+    // Fall back if the page has no scan instructions paired with a QR element.
     LaunchedEffect(pageFinishedTick, shouldShowNativeFallback) {
         if (pageFinishedTick == 0 || shouldShowNativeFallback || hasSubmitted || hasLoadError) {
             return@LaunchedEffect
@@ -236,9 +233,7 @@ fun WebQrLoginDialog(
         view.evaluateJavascript(SSO_DOM_PROBE_JS) { raw ->
             if (hasSubmitted || hasLoadError) return@evaluateJavascript
             val probe = raw?.trim()?.removeSurrounding("\"").orEmpty()
-            val mediaCount = probe.substringBefore(':').toIntOrNull() ?: 0
-            val textLength = probe.substringAfter(':', "0").toIntOrNull() ?: 0
-            if (mediaCount == 0 && textLength <= MIN_MEANINGFUL_TEXT_LENGTH) {
+            if (!hasQrLoginUiFromProbe(probe)) {
                 hasLoadError = true
                 forceCompatAttempt = false
             }
@@ -248,7 +243,7 @@ fun WebQrLoginDialog(
     TvModalDialog(
         title = "抖音网页扫码登录",
         subtitle = if (shouldShowNativeFallback) {
-            "当前设备系统 WebView 内核过旧或不可用，建议使用局域网扫码推送会话"
+            "当前设备未显示可用的官方扫码界面，建议使用局域网扫码推送会话"
         } else {
             "打开手机抖音 App「扫一扫」扫描下方官方二维码，确认后自动读取会话完成登录"
         },
@@ -373,7 +368,7 @@ fun WebQrLoginDialog(
                                         val versionLabel = chromiumMajor?.let { "Chrome $it" } ?: "未知版本"
                                         "系统内置 WebView 内核过旧（$versionLabel）"
                                     }
-                                    else -> "抖音网页扫码页加载失败或超时"
+                                    else -> "抖音官方扫码界面未能显示"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -679,6 +674,8 @@ internal fun isLegacyChromiumVersion(major: Int?): Boolean {
     return major == null || major < MIN_RECOMMENDED_CHROMIUM_MAJOR
 }
 
+internal fun hasQrLoginUiFromProbe(probe: String): Boolean = probe == "1"
+
 internal fun shouldShowWebQrNativeFallback(
     isWebViewMissing: Boolean,
     isLegacyWebView: Boolean,
@@ -700,7 +697,7 @@ internal fun resolveCompatibilityBannerText(
             "当前电视系统内置 WebView 内核较旧$versionHint，若二维码未显示请改用右侧『局域网扫码推 Cookie』或升级系统 WebView"
         }
         hasLoadError ->
-            "二维码页面加载异常或响应超时，若未显示二维码请改用右侧『局域网扫码推 Cookie』"
+            "未检测到可用扫码界面，页面加载异常或响应超时，请改用右侧『局域网扫码推 Cookie』"
         else ->
             "当前电视系统内置 WebView 内核较旧，若二维码未显示请改用右侧『局域网扫码推 Cookie』"
     }

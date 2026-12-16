@@ -75,6 +75,36 @@ class CookiePairingServerTest {
         submit(address, cookie = "x=" + "a".repeat(140000)).use { assertEquals(413, it.code) }
     }
 
+    @Test fun `cookie byte limit rejects payloads beyond the advertised 65536 bytes`() = runBlocking<Unit> {
+        val (_, address) = start()
+        val cookie = "sessionid=" + "a".repeat(65_537 - "sessionid=".length)
+        assertEquals(65_537, cookie.toByteArray().size)
+        submit(address, cookie = cookie).use { assertEquals(413, it.code) }
+    }
+
+    @Test fun `pairing page carries one server deadline across reloads`() = runBlocking<Unit> {
+        val (_, address) = start(lifetime = 10_000)
+        fun page(): Pair<Long, Pair<Long, String>> {
+            val response = client.newCall(Request.Builder().url("http://${address.displayAddress}/").build()).execute()
+            response.use {
+                assertEquals(200, it.code)
+                val html = it.body!!.string()
+                val serverNow = Regex("const SERVER_NOW_MS=(\\d+);").find(html)!!.groupValues[1].toLong()
+                val expiresAt = Regex("const SERVER_EXPIRES_AT_MS=(\\d+);").find(html)!!.groupValues[1].toLong()
+                return expiresAt to (serverNow to html)
+            }
+        }
+
+        val (firstDeadline, firstData) = page()
+        delay(50)
+        val (secondDeadline, secondData) = page()
+
+        assertEquals(firstDeadline, secondDeadline)
+        assertTrue(secondData.first > firstData.first)
+        assertTrue(firstDeadline - firstData.first in 1..10_000)
+        assertTrue(secondData.second.contains("配对已过期"))
+    }
+
     @Test fun `page excludes token enforces security headers and rejects host mismatch`() = runBlocking<Unit> {
         val (_, address) = start()
         client.newCall(Request.Builder().url("http://${address.displayAddress}/").header("Host", "rebind.example").build()).execute().use {

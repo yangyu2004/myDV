@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -66,7 +64,7 @@ fun SearchDialog(
 ) {
     var query by remember { mutableStateOf(initialQuery) }
     val inputFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
+    val inputDownFocus = remember { FocusRequester() }
     val submitQuery = { if (query.isNotBlank()) onSearch(query) }
 
     TvModalDialog(
@@ -84,6 +82,11 @@ fun SearchDialog(
         dismissButton = {
             TvActionButton(
                 text = "取消",
+                modifier = if (history.isEmpty() && historyError == null && suggestions.isEmpty()) {
+                    Modifier.focusRequester(inputDownFocus)
+                } else {
+                    Modifier
+                },
                 onClick = onDismiss,
             )
         },
@@ -111,10 +114,17 @@ fun SearchDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(inputFocus)
-                    .onPreviewKeyEvent { keyEvent ->
-                        val native = keyEvent.nativeKeyEvent
-                        if (native.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && native.action == KeyEvent.ACTION_DOWN) {
-                            focusManager.moveFocus(FocusDirection.Down)
+                    .onPreviewKeyEvent { event ->
+                        val native = event.nativeKeyEvent
+                        if (native.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            when (native.action) {
+                                KeyEvent.ACTION_DOWN -> {
+                                    runCatching { inputDownFocus.requestFocus() }
+                                    true
+                                }
+                                KeyEvent.ACTION_UP -> true
+                                else -> false
+                            }
                         } else {
                             false
                         }
@@ -139,11 +149,12 @@ fun SearchDialog(
                     )
                     TvActionButton(
                         text = "清空历史",
+                        modifier = if (history.isEmpty()) Modifier.focusRequester(inputDownFocus) else Modifier,
                         isDanger = true,
                         onClick = onClearHistory,
                     )
                 }
-                history.forEach { previous ->
+                history.forEachIndexed { index, previous ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -153,7 +164,9 @@ fun SearchDialog(
                             text = previous,
                             leadingSymbol = "↺",
                             onClick = { onSearch(previous) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (index == 0) Modifier.focusRequester(inputDownFocus) else Modifier),
                         )
                         val deleteLabel = "删除 $previous"
                         HistoryDeletePill(
@@ -172,12 +185,20 @@ fun SearchDialog(
                     modifier = Modifier.clearAndSetSemantics {},
                 )
             }
-            suggestions.take(8).forEach { suggestion ->
+            suggestions.take(8).forEachIndexed { index, suggestion ->
                 SearchListRowButton(
                     text = suggestion,
                     leadingSymbol = "⌕",
                     onClick = { onSearch(suggestion) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (index == 0 && history.isEmpty() && historyError == null) {
+                                Modifier.focusRequester(inputDownFocus)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }

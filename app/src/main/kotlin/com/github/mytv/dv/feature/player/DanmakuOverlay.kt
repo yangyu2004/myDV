@@ -3,6 +3,11 @@ package com.github.mytv.dv.feature.player
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -244,7 +249,9 @@ internal fun PlayerDanmakuOverlay(
         comments = comments,
         positionMillis = { positionMillis },
         settings = settings,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         traversalDurationMillis = effectiveTraversalMillis,
         precomputedTimeline = readyPrecomputed,
         usePrecomputedTimeline = useAsyncTimeline,

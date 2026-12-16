@@ -11,16 +11,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -891,60 +896,85 @@ internal fun TvModalDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            modifier = modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = maxWidth),
-            shape = RoundedCornerShape(24.dp),
-            color = if (isDark) Color(0xFF161B26) else MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                1.dp,
-                if (isDark) Color(0xFF2E364A) else MaterialTheme.colorScheme.outline,
-            ),
-            shadowElevation = 18.dp,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(TvCinemaTokens.CoralRed, TvCinemaTokens.IceCyan),
-                            ),
-                        ),
-                )
-                Column(
+            val dialogMaxHeight = this.maxHeight * 0.94f
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = maxWidth)
+                    .heightIn(max = dialogMaxHeight),
+                shape = RoundedCornerShape(24.dp),
+                color = if (isDark) Color(0xFF161B26) else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (isDark) Color(0xFF2E364A) else MaterialTheme.colorScheme.outline,
+                ),
+                shadowElevation = 18.dp,
+            ) {
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .heightIn(max = dialogMaxHeight),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                    val isCompactHeight = maxHeight < 400.dp
+                    val horizontalPadding = if (isCompactHeight) 16.dp else 24.dp
+                    val verticalPadding = if (isCompactHeight) 8.dp else 20.dp
+                    val sectionSpacing = if (isCompactHeight) 8.dp else 16.dp
+                    Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(TvCinemaTokens.CoralRed, TvCinemaTokens.IceCyan),
+                                    ),
+                                ),
                         )
-                        if (!subtitle.isNullOrBlank()) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                    content()
-                    if (dismissButton != null || confirmButton != null) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                            verticalArrangement = Arrangement.spacedBy(sectionSpacing),
                         ) {
-                            dismissButton?.invoke()
-                            confirmButton?.invoke()
+                            Column(verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 2.dp else 4.dp)) {
+                                Text(
+                                    text = title,
+                                    style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (!subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        style = if (isCompactHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .fillMaxWidth(),
+                            ) {
+                                content()
+                            }
+                            if (dismissButton != null || confirmButton != null) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    dismissButton?.invoke()
+                                    confirmButton?.invoke()
+                                }
+                            }
                         }
                     }
                 }
