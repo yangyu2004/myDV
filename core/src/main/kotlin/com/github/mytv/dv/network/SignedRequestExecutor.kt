@@ -5,6 +5,8 @@ import kotlinx.serialization.json.*
 import okhttp3.Cookie
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.InputStreamReader
+import java.io.Reader
 
 class SignedRequestExecutor @JvmOverloads constructor(
     client: OkHttpClient,
@@ -43,6 +45,45 @@ class SignedRequestExecutor @JvmOverloads constructor(
                     if (status != 0) throw ApiException.Business(status)
                     data
                 }
+            }
+            if (decoded != null) return decoded
+            if (emptyBodyRetryDelayMillis > 0L) {
+                delay(emptyBodyRetryDelayMillis)
+            }
+        }
+        throw ApiException.InvalidResponse()
+    }
+
+    internal suspend fun <T : Any> executeStreaming(
+        parse: (Reader) -> T,
+        statusCodeOf: (T) -> Int?,
+        maxEmptyBodyRetries: Int = DEFAULT_EMPTY_BODY_RETRIES,
+        buildRequest: () -> Request,
+    ): T {
+        require(maxEmptyBodyRetries >= 0) { "Invalid retry count" }
+        for (attempt in 0..maxEmptyBodyRetries) {
+            val request = buildRequest()
+            val decoded: T? = transport.execute(request) { response ->
+                if (!response.isSuccessful) throw ApiException.Http(response.code)
+                val receivedCookies = runCatching {
+                    Cookie.parseAll(response.request.url, response.headers)
+                        .filter { it.matches(response.request.url) }
+                }.getOrDefault(emptyList())
+                if (receivedCookies.isNotEmpty()) {
+                    runCatching { onResponseCookies(response.request, receivedCookies) }
+                }
+                val source = response.body?.source() ?: throw ApiException.InvalidResponse()
+                if (HttpTransport.isBlankResponseBody(source)) {
+                    if (attempt < maxEmptyBodyRetries) {
+                        return@execute null
+                    }
+                    throw ApiException.InvalidResponse()
+                }
+                val parsed = InputStreamReader(HttpTransport.openBoundedStream(response), Charsets.UTF_8).use(parse)
+                val status = statusCodeOf(parsed) ?: throw ApiException.InvalidResponse()
+                if (status in LOGIN_REQUIRED_CODES) throw ApiException.LoginRequired()
+                if (status != 0) throw ApiException.Business(status)
+                parsed
             }
             if (decoded != null) return decoded
             if (emptyBodyRetryDelayMillis > 0L) {

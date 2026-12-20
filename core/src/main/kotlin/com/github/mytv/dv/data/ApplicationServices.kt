@@ -14,6 +14,7 @@ class ApplicationServices(
         .followRedirects(false)
         .build(),
     onCookiesRotated: (baseHeader: String, updates: Map<String, String?>) -> Unit = { _, _ -> },
+    recommendationConcurrency: Int = VideoRepository.DEFAULT_RECOMMENDATION_CONCURRENCY,
 ) : Closeable {
     @Volatile
     private var cookieRotationListener: (String, Map<String, String?>) -> Unit = onCookiesRotated
@@ -36,6 +37,7 @@ class ApplicationServices(
             requestFactory,
             SignedRequestExecutor(client, onResponseCookies = requestFactory::absorbResponseCookies),
         ),
+        recommendationConcurrency = recommendationConcurrency,
     )
 
     override fun close() {

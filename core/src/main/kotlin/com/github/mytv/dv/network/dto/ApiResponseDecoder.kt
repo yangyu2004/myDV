@@ -218,47 +218,74 @@ class ApiResponseDecoder {
         )
     }
 
+    internal fun mapVideoPage(response: StreamingVideoPageDto): Page<VideoItem> = decode {
+        if (response.malformedVideos) throw ApiException.InvalidResponse()
+        val items = response.videos.orEmpty().mapNotNull { entry ->
+            runCatching { entry.toDomain() }.getOrNull()
+        }
+        Page(items, normalizeCursor(response.nextCursor, response.hasMore), response.hasMore)
+    }
+
+    internal fun mapRecommendations(response: StreamingRecommendationResponseDto, refreshIndex: Long): Page<VideoItem> = decode {
+        require(refreshIndex in 0 until Long.MAX_VALUE)
+        val hasRawEntries = response.rawVideoCount > 0 || response.rawCardCount > 0
+        val rawItems = if (!response.videos.isNullOrEmpty()) {
+            response.videos
+        } else {
+            response.cards.orEmpty().mapNotNull { card -> card.aweme ?: card.awemeInfo }
+        }
+        val items = rawItems
+            .mapNotNull { entry -> runCatching { entry.toDomain() }.getOrNull() }
+            .filter(::isPlayableRecommendation)
+        Page(items, refreshIndex + 1, response.hasMore && hasRawEntries)
+    }
+
+    internal fun mapSearchResults(response: StreamingSearchResponseDto): Page<VideoItem> = decode {
+        val nested = response.data.orEmpty().mapNotNull { entry ->
+            entry.video?.let { runCatching { it.toDomain() }.getOrNull() }
+        }
+        val items = nested.ifEmpty {
+            response.videos.orEmpty().mapNotNull { entry ->
+                runCatching { entry.toDomain() }.getOrNull()
+            }
+        }
+        if (items.isEmpty() && (
+                response.searchNilInfo?.nilType == "verify_check" ||
+                    response.searchNilInfo?.nilItem == "verify_check"
+                )
+        ) {
+            throw ApiException.VerificationRequired()
+        }
+        Page(items, normalizeCursor(response.nextCursor, response.hasMore), response.hasMore)
+    }
+
+    internal fun mapVideoDetail(response: StreamingVideoDetailResponseDto): VideoItem = decode {
+        val detail = response.video ?: throw ApiException.InvalidResponse()
+        detail.toDomain()
+    }
+
     private fun VideoItemDto.toDomain(): VideoItem {
         require(videoId.isNotBlank())
         val parsedAuthor = author?.takeUnless { it is JsonNull }?.let { element ->
             runCatching { json.decodeFromJsonElement(UserProfileDto.serializer(), element).toDomain() }.getOrNull()
         }
+        val domainMedia = video?.let { media ->
+            val domainBitRates = media.bitRates.orEmpty().mapNotNull { element ->
+                runCatching { json.decodeFromJsonElement(BitRateDto.serializer(), element) }.getOrNull()
+            }
+            buildVideoMedia(
+                bitRateDtos = domainBitRates,
+                playAddress = media.playAddress,
+                playAddressH264 = media.playAddressH264,
+                cover = media.cover,
+                durationMillis = media.durationMillis,
+                width = media.width,
+                height = media.height,
+                danmakuToken = media.danmakuToken,
+            )
+        }
         return VideoItem(
-            video = video?.let { media ->
-                val mediaH264 = cleanPlayAddress(media.playAddressH264)
-                val mediaDefault = cleanPlayAddress(media.playAddress)
-                VideoMedia(
-                    bitRates = media.bitRates.orEmpty().mapNotNull { element ->
-                        runCatching {
-                            val bitRate = json.decodeFromJsonElement(BitRateDto.serializer(), element)
-                            val explicitH264 = cleanPlayAddress(bitRate.playAddressH264)
-                            val rawDefault = cleanPlayAddress(bitRate.playAddress)
-                            val resolvedH264 = explicitH264 ?: rawDefault.takeIf {
-                                !bitRate.isBytevc1 && isH264GearName(bitRate.gearName)
-                            }
-                            val resolvedHevc = rawDefault.takeIf {
-                                explicitH264 != null || bitRate.isBytevc1 || isHevcGearName(bitRate.gearName)
-                            }
-                            BitRate(
-                                gearName = bitRate.gearName.takeIf(String::isNotBlank),
-                                // Keep H.264 as the default legacy playAddress field while
-                                // preserving both explicit H.264 and HEVC variants separately.
-                                playAddress = preferUrls(bitRate.playAddressH264, bitRate.playAddress),
-                                playAddressH264 = resolvedH264,
-                                playAddressHevc = resolvedHevc,
-                            )
-                        }.getOrNull()
-                    },
-                    playAddress = preferUrls(media.playAddressH264, media.playAddress),
-                    coverUrls = prioritizeImageUrls(media.cover?.urls),
-                    durationMillis = media.durationMillis,
-                    width = media.width,
-                    height = media.height,
-                    danmakuToken = media.danmakuToken.toDanmakuToken(),
-                    playAddressH264 = mediaH264,
-                    playAddressHevc = mediaDefault.takeIf { mediaH264 != null },
-                )
-            },
+            video = domainMedia,
             videoId = videoId,
             description = description,
             author = parsedAuthor,
@@ -270,6 +297,81 @@ class ApiResponseDecoder {
             danmakuToken = danmakuToken.toDanmakuToken(),
             isLiked = isLiked,
             isCollected = isCollected,
+        )
+    }
+
+    private fun StreamingVideoItemDto.toDomain(): VideoItem {
+        require(videoId.isNotBlank())
+        val parsedAuthor = author?.let { runCatching { it.toDomain() }.getOrNull() }
+        val domainMedia = video?.let { media ->
+            buildVideoMedia(
+                bitRateDtos = media.bitRates.orEmpty().filterNotNull(),
+                playAddress = media.playAddress,
+                playAddressH264 = media.playAddressH264,
+                cover = media.cover,
+                durationMillis = media.durationMillis,
+                width = media.width,
+                height = media.height,
+                danmakuToken = media.danmakuToken,
+            )
+        }
+        return VideoItem(
+            video = domainMedia,
+            videoId = videoId,
+            description = description,
+            author = parsedAuthor,
+            statistics = statistics?.let {
+                VideoStatistics(it.likeCount, it.commentCount, it.shareCount, it.collectionCount, it.playCount)
+            } ?: VideoStatistics(),
+            createdAtSeconds = createdAtSeconds,
+            contentType = contentType,
+            danmakuToken = danmakuToken.toDanmakuToken(),
+            isLiked = isLiked,
+            isCollected = isCollected,
+        )
+    }
+
+    private fun buildVideoMedia(
+        bitRateDtos: List<BitRateDto>,
+        playAddress: UrlListDto?,
+        playAddressH264: UrlListDto?,
+        cover: UrlListDto?,
+        durationMillis: Long,
+        width: Int,
+        height: Int,
+        danmakuToken: String?,
+    ): VideoMedia {
+        val mediaH264 = cleanPlayAddress(playAddressH264)
+        val mediaDefault = cleanPlayAddress(playAddress)
+        return VideoMedia(
+            bitRates = bitRateDtos.mapNotNull { bitRate ->
+                runCatching {
+                    val explicitH264 = cleanPlayAddress(bitRate.playAddressH264)
+                    val rawDefault = cleanPlayAddress(bitRate.playAddress)
+                    val resolvedH264 = explicitH264 ?: rawDefault.takeIf {
+                        !bitRate.isBytevc1 && isH264GearName(bitRate.gearName)
+                    }
+                    val resolvedHevc = rawDefault.takeIf {
+                        explicitH264 != null || bitRate.isBytevc1 || isHevcGearName(bitRate.gearName)
+                    }
+                    BitRate(
+                        gearName = bitRate.gearName.takeIf(String::isNotBlank),
+                        // Keep H.264 as the default legacy playAddress field while
+                        // preserving both explicit H.264 and HEVC variants separately.
+                        playAddress = preferUrls(bitRate.playAddressH264, bitRate.playAddress),
+                        playAddressH264 = resolvedH264,
+                        playAddressHevc = resolvedHevc,
+                    )
+                }.getOrNull()
+            },
+            playAddress = preferUrls(playAddressH264, playAddress),
+            coverUrls = prioritizeImageUrls(cover?.urls),
+            durationMillis = durationMillis,
+            width = width,
+            height = height,
+            danmakuToken = danmakuToken.toDanmakuToken(),
+            playAddressH264 = mediaH264,
+            playAddressHevc = mediaDefault.takeIf { mediaH264 != null },
         )
     }
 

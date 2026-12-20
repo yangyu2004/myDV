@@ -320,4 +320,41 @@ class DiscoveryContractTest {
         assertFailsWith<ApiException.InvalidResponse> { repository.setUserFollowed(cookie, "uid_300", "bad/sec", true) }
         assertEquals(countBeforeValidation, server.requestCount)
     }
+
+    @Test fun `streaming recommendations skip large unknown fields handle cards fallback and stop at 1 batch when concurrency is 1`() = runBlocking<Unit> {
+        val padding = "x".repeat(512 * 1024)
+        val entries = (1..8).joinToString(",") { i ->
+            """{"aweme_id":"s$i","unknown_blob":"$padding","video":{"play_addr":{"url_list":["https://example.test/s$i.mp4"]}}}"""
+        }
+        server.enqueue(MockResponse().setBody("""{"status_code":0,"has_more":1,"aweme_list":[$entries]}"""))
+        // Should never be requested because batch 0 already yields 8 playable items and concurrency = 1.
+        server.enqueue(MockResponse().setBody("""{"status_code":0,"has_more":1,"aweme_list":[]}"""))
+
+        val serialRepo = VideoRepository(api, decoder, recommendationConcurrency = 1)
+        val page1 = serialRepo.fetchRecommendations(cookie, 0L)
+        assertEquals((1..8).map { "s$it" }, page1.items.map { it.videoId })
+        assertEquals(1L, page1.nextCursor)
+        assertTrue(page1.hasMore)
+        assertEquals(1, server.requestCount)
+
+        // Drain the unused second mock response cleanly by verifying cards fallback on next request.
+        val cardsJson = """{
+            "status_code":0,"has_more":1,
+            "cards":[
+                {"aweme":"{\"aweme_id\":\"card-str\",\"video\":{\"play_addr\":{\"url_list\":[\"https://example.test/cs.mp4\"]}}}"},
+                {"aweme_info":{"aweme_id":"card-obj","video":{"play_addr":{"url_list":["https://example.test/co.mp4"]}}}},
+                {"aweme":"not-valid-json"},
+                {"aweme":{"aweme_id":"album","aweme_type":68,"video":{"play_addr":{"url_list":["https://example.test/a.mp3"]}}}}
+            ]
+        }"""
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setBody(cardsJson)
+        }
+        val cardsRepo = VideoRepository(api, decoder, minRecommendationItems = 1, recommendationConcurrency = 1)
+        val cardsPage = cardsRepo.fetchRecommendations(cookie, 5L)
+        assertEquals(listOf("card-str", "card-obj"), cardsPage.items.map { it.videoId })
+        assertEquals(6L, cardsPage.nextCursor)
+        assertTrue(cardsPage.hasMore)
+    }
 }

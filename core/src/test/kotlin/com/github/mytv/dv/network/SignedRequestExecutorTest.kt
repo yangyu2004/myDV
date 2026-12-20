@@ -125,4 +125,198 @@ class SignedRequestExecutorTest {
         job.cancelAndJoin()
         assertTrue(canceled.await(3, TimeUnit.SECONDS))
     }
+
+    @Test fun `streaming execution decodes 5MB unknown payload accepts exact 16MB and rejects above 16MB`() = runBlocking<Unit> {
+        val fiveMegabytesJson = """{"status_code":0,"pad":"${"a".repeat(5 * 1024 * 1024)}","aweme_list":[{"aweme_id":"v1"}]}"""
+        server.enqueue(MockResponse().setBody(fiveMegabytesJson))
+        val parsed = executor.executeStreaming(
+            com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+            { it.statusCode },
+        ) { request() }
+        assertEquals("v1", parsed.videos?.singleOrNull()?.videoId)
+
+        val prefix = """{"status_code":0,"pad":""""
+        val suffix = """","aweme_list":[]}"""
+        val exactLen = HttpTransport.DEFAULT_MAX_BODY_BYTES.toInt()
+        val exact16Mb = prefix + "b".repeat(exactLen - prefix.length - suffix.length) + suffix
+        assertEquals(exactLen, exact16Mb.toByteArray(Charsets.UTF_8).size)
+        server.enqueue(MockResponse().setBody(exact16Mb))
+        val exactParsed = executor.executeStreaming(
+            com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+            { it.statusCode },
+            maxEmptyBodyRetries = 0,
+        ) { request() }
+        assertEquals(0, exactParsed.statusCode)
+
+        server.enqueue(MockResponse().setBody("x".repeat(exactLen + 1)))
+        assertFailsWith<ApiException.InvalidResponse> {
+            executor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }
+        }
+    }
+
+    @Test fun `streaming execution retries blank or BOM whitespace 200 body and validates status code`() = runBlocking<Unit> {
+        val fastExecutor = SignedRequestExecutor(client, emptyBodyRetryDelayMillis = 0L)
+        var builtCount = 0
+        server.enqueue(MockResponse().setResponseCode(200).setBody(""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("\uFEFF  \r\n\t "))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status_code":0,"aweme_list":[{"aweme_id":"ok"}]}"""))
+
+        val recovered = fastExecutor.executeStreaming(
+            com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+            { it.statusCode },
+            maxEmptyBodyRetries = 3,
+        ) {
+            builtCount++
+            Request.Builder().url(server.url("/stream?attempt=$builtCount")).build()
+        }
+        assertEquals(3, builtCount)
+        assertEquals("ok", recovered.videos?.singleOrNull()?.videoId)
+
+        // Non-blank JSON starting with UTF-8 BOM remains rejected (matching Json.parseToJsonElement).
+        server.enqueue(MockResponse().setBody("""\uFEFF{"status_code":0,"aweme_list":[]}""".replace("\\uFEFF", "\uFEFF")))
+        assertFailsWith<ApiException.InvalidResponse> {
+            fastExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }
+        }
+
+        // Duplicate status_code uses last-write-wins (matching JsonObject).
+        server.enqueue(MockResponse().setBody("""{"status_code":8,"status_code":0,"aweme_list":[]}"""))
+        assertEquals(
+            0,
+            fastExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }.statusCode,
+        )
+        server.enqueue(MockResponse().setBody("""{"status_code":0,"status_code":8,"aweme_list":[]}"""))
+        assertFailsWith<ApiException.LoginRequired> {
+            fastExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }
+        }
+
+        // String "0" matches original jsonPrimitive.intOrNull == 0.
+        server.enqueue(MockResponse().setBody("""{"status_code":"0","aweme_list":[]}"""))
+        assertEquals(
+            0,
+            fastExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }.statusCode,
+        )
+
+        listOf(
+            "not json",
+            "[]",
+            "{}",
+            """{"status_code":null}""",
+            """{"status_code":{}}""",
+            """{"status_code":[]}""",
+            """{"status_code":0.5}""",
+            """{"status_code":true}""",
+            """{"status_code":false}""",
+            """{"status_code":"bad"}""",
+        ).forEach { body ->
+            server.enqueue(MockResponse().setBody(body))
+            assertFailsWith<ApiException.InvalidResponse> {
+                fastExecutor.executeStreaming(
+                    com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                    { it.statusCode },
+                    maxEmptyBodyRetries = 0,
+                ) { request() }
+            }
+        }
+
+        // Non-zero status_code takes priority over malformed business payload fields (P1-2).
+        server.enqueue(MockResponse().setBody("""{"status_code":8,"aweme_list":{}}"""))
+        assertFailsWith<ApiException.LoginRequired> {
+            fastExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseVideoPage,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }
+        }
+        server.enqueue(MockResponse().setBody("""{"status_code":2154,"data":"need login"}"""))
+        assertEquals(
+            2154,
+            assertFailsWith<ApiException.Business> {
+                fastExecutor.executeStreaming(
+                    com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseSearchResults,
+                    { it.statusCode },
+                    maxEmptyBodyRetries = 0,
+                ) { request() }
+            }.statusCode,
+        )
+        server.enqueue(MockResponse().setBody("""{"status_code":8,"aweme_detail":[]}"""))
+        assertFailsWith<ApiException.LoginRequired> {
+            fastExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseVideoDetail,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }
+        }
+    }
+
+    @Test fun `streaming execution rejects oversized blank body rotates cookies and maps disconnect to Network`() = runBlocking<Unit> {
+        val factory = DouyinRequestFactory(RequestSigner { _, _ -> "sig" }, server.url("/"))
+        val rotatingExecutor = SignedRequestExecutor(
+            client,
+            onResponseCookies = factory::absorbResponseCookies,
+            emptyBodyRetryDelayMillis = 0L,
+        )
+        val baseCookie = com.github.mytv.dv.auth.SessionCookie.parse("sessionid=synthetic; msToken=init")
+
+        server.enqueue(MockResponse().setBody(" ".repeat(HttpTransport.DEFAULT_MAX_BODY_BYTES.toInt() + 1)))
+        assertFailsWith<ApiException.InvalidResponse> {
+            rotatingExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 1,
+            ) { request() }
+        }
+
+        server.enqueue(
+            MockResponse()
+                .addHeader("Set-Cookie", "msToken=stream-rotated; Path=/")
+                .setBody("""{"status_code":0,"aweme_list":[]}"""),
+        )
+        rotatingExecutor.executeStreaming(
+            com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+            { it.statusCode },
+        ) { factory.createGetRequest("/aweme/v1/web/tab/feed/", emptyMap(), baseCookie) }
+        server.takeRequest()
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setBody("""{"status_code":0,"aweme_list":[]}"""))
+        rotatingExecutor.executeStreaming(
+            com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+            { it.statusCode },
+        ) { factory.createGetRequest("/aweme/v1/web/tab/feed/", emptyMap(), baseCookie) }
+        val rotatedReq = server.takeRequest()
+        assertEquals("stream-rotated", rotatedReq.requestUrl!!.queryParameter("msToken"))
+
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"status_code":0,"aweme_list":[{"aweme_id":"partial""")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+        )
+        assertFailsWith<ApiException.Network> {
+            rotatingExecutor.executeStreaming(
+                com.github.mytv.dv.network.dto.StreamingFeedJsonParser::parseRecommendations,
+                { it.statusCode },
+                maxEmptyBodyRetries = 0,
+            ) { request() }
+        }
+    }
 }

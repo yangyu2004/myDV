@@ -126,6 +126,42 @@ object PositiveFlagSerializer : KSerializer<Boolean> {
 /** Kept as alias for backward compatibility. */
 typealias PaginationFlagSerializer = FlexibleBooleanSerializer
 
+internal data class StreamingVideoPageDto(
+    val statusCode: Int? = null,
+    val videos: List<StreamingVideoItemDto>? = null,
+    val rawVideoCount: Int = 0,
+    val malformedVideos: Boolean = false,
+    val hasMore: Boolean = false,
+    val maxCursor: Long = 0,
+    val cursor: Long = 0,
+) {
+    val nextCursor: Long get() = if (maxCursor != 0L) maxCursor else cursor
+}
+
+internal data class StreamingVideoItemDto(
+    val videoId: String = "",
+    val description: String = "",
+    val video: StreamingVideoMediaDto? = null,
+    val danmakuToken: String = "",
+    val author: UserProfileDto? = null,
+    val statistics: VideoStatisticsDto? = null,
+    val createdAtSeconds: Long = 0,
+    val contentType: Int = 0,
+    val isLiked: Boolean = false,
+    val isCollected: Boolean = false,
+)
+
+internal data class StreamingVideoMediaDto(
+    val bitRates: List<BitRateDto>? = null,
+    val playAddress: UrlListDto? = null,
+    val playAddressH264: UrlListDto? = null,
+    val cover: UrlListDto? = null,
+    val durationMillis: Long = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val danmakuToken: String = "",
+)
+
 @Serializable
 internal data class VideoPageDto(
     @SerialName("aweme_list") val videos: List<JsonElement>? = null,

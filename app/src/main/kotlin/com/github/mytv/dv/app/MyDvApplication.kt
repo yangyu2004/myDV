@@ -68,7 +68,11 @@ open class MyDvApplication : Application(), ImageLoaderFactory {
     private val imageHttpClient by lazy { createImageHttpClient() }
     private var activeImageLoader: ImageLoader? = null
 
-    protected open fun createServices(): ApplicationServices = ApplicationServices()
+    protected open fun createServices(): ApplicationServices = ApplicationServices(
+        recommendationConcurrency = DeviceMemoryPolicy.resolveRecommendationConcurrency(
+            DeviceMemoryPolicy.resolveTier(this),
+        ),
+    )
 
     override fun newImageLoader(): ImageLoader {
         val budget = ImageCacheBudget.resolve(this)

@@ -69,12 +69,12 @@ class VideoRepository(
 
     suspend fun fetchVideos(library: VideoLibrary, cookie: SessionCookie, user: UserProfile, cursor: Long = 0): Page<VideoItem> = guardParameters {
         val data = when (library) {
-            VideoLibrary.PUBLISHED -> api.fetchUserVideos(cookie, user.secureUserId, cursor)
-            VideoLibrary.LIKED -> api.fetchFavoriteVideos(cookie, user.secureUserId, cursor)
-            VideoLibrary.COLLECTED -> api.fetchCollectedVideos(cookie, user.userId, user.secureUserId, cursor)
-            VideoLibrary.HISTORY -> api.fetchHistory(cookie, cursor)
+            VideoLibrary.PUBLISHED -> api.fetchUserVideosStreaming(cookie, user.secureUserId, cursor)
+            VideoLibrary.LIKED -> api.fetchFavoriteVideosStreaming(cookie, user.secureUserId, cursor)
+            VideoLibrary.COLLECTED -> api.fetchCollectedVideosStreaming(cookie, user.userId, user.secureUserId, cursor)
+            VideoLibrary.HISTORY -> api.fetchHistoryStreaming(cookie, cursor)
         }
-        withContext(decodeDispatcher) { decoder.decodeVideoPage(data) }
+        withContext(decodeDispatcher) { decoder.mapVideoPage(data) }
     }
 
     suspend fun fetchFollowing(cookie: SessionCookie, user: UserProfile, offset: Long = 0): Page<UserProfile> = guardParameters {
@@ -159,8 +159,8 @@ class VideoRepository(
     }
 
     suspend fun searchVideos(cookie: SessionCookie, keyword: String, offset: Long = 0): Page<VideoItem> = guardParameters {
-        val raw = api.searchVideos(cookie, keyword, offset)
-        withContext(decodeDispatcher) { decoder.decodeSearchResults(raw) }
+        val raw = api.searchVideosStreaming(cookie, keyword, offset)
+        withContext(decodeDispatcher) { decoder.mapSearchResults(raw) }
     }
 
     suspend fun fetchSearchSuggestions(cookie: SessionCookie, keyword: String): List<String> = guardParameters {
@@ -174,8 +174,8 @@ class VideoRepository(
     }
 
     suspend fun fetchVideoDetail(cookie: SessionCookie, videoId: String): VideoItem = guardParameters {
-        val raw = api.fetchVideoDetail(cookie, videoId)
-        withContext(decodeDispatcher) { decoder.decodeVideoDetail(raw) }
+        val raw = api.fetchVideoDetailStreaming(cookie, videoId)
+        withContext(decodeDispatcher) { decoder.mapVideoDetail(raw) }
     }
 
     suspend fun fetchDanmaku(
@@ -199,10 +199,10 @@ class VideoRepository(
         cookie: SessionCookie,
         batchCursor: Long,
     ): Result<Page<VideoItem>> = try {
-        val raw = api.fetchRecommendations(cookie, batchCursor)
+        val raw = api.fetchRecommendationsStreaming(cookie, batchCursor)
         Result.success(
             withContext(decodeDispatcher) {
-                decoder.decodeRecommendations(raw, batchCursor)
+                decoder.mapRecommendations(raw, batchCursor)
             },
         )
     } catch (exception: CancellationException) {
@@ -223,11 +223,11 @@ class VideoRepository(
             throw ApiException.InvalidResponse()
         }
 
-    private companion object {
-        const val DEFAULT_MIN_RECOMMENDATION_ITEMS = 8
-        const val DEFAULT_MAX_RECOMMENDATION_BATCHES = 8
+    companion object {
+        private const val DEFAULT_MIN_RECOMMENDATION_ITEMS = 8
+        private const val DEFAULT_MAX_RECOMMENDATION_BATCHES = 8
         const val DEFAULT_RECOMMENDATION_CONCURRENCY = 4
-        const val MIN_PARALLEL_FIRST_WAVE_ITEMS = 4
-        const val ESTIMATED_ITEMS_PER_BATCH = 3
+        private const val MIN_PARALLEL_FIRST_WAVE_ITEMS = 4
+        private const val ESTIMATED_ITEMS_PER_BATCH = 3
     }
 }

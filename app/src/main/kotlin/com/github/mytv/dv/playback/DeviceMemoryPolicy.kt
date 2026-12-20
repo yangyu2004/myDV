@@ -293,6 +293,19 @@ object DeviceMemoryPolicy {
         resolvePreloadConfig(resolveTier(context))
 
     /**
+     * Resolves how many recommendation feed requests may run concurrently when filling a page.
+     * Low-RAM devices fetch serially (`1`) to avoid overlapping multi-MB feed payloads in LOS.
+     */
+    fun resolveRecommendationConcurrency(tier: MemoryTier): Int = when (tier) {
+        MemoryTier.LOW -> 1
+        MemoryTier.MID -> 2
+        MemoryTier.HIGH -> 4
+    }
+
+    fun resolveRecommendationConcurrency(context: Context): Int =
+        resolveRecommendationConcurrency(resolveTier(context))
+
+    /**
      * Reads memory snapshot from the given [Context] using the configured reader.
      */
     fun readSnapshot(context: Context): DeviceMemorySnapshot {

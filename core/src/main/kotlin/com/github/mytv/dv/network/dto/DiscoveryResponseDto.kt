@@ -89,3 +89,35 @@ internal data class LiveStreamsDto(
     @SerialName("flv_pull_url") val flvStreams: Map<String, @Serializable(with = FlexibleStringSerializer::class) String>? = null,
     @SerialName("hls_pull_url_map") val hlsStreams: Map<String, @Serializable(with = FlexibleStringSerializer::class) String>? = null,
 )
+
+internal data class StreamingCardDto(
+    val aweme: StreamingVideoItemDto? = null,
+    val awemeInfo: StreamingVideoItemDto? = null,
+)
+
+internal data class StreamingRecommendationResponseDto(
+    val statusCode: Int? = null,
+    val videos: List<StreamingVideoItemDto>? = null,
+    val rawVideoCount: Int = 0,
+    val cards: List<StreamingCardDto>? = null,
+    val rawCardCount: Int = 0,
+    val hasMore: Boolean = true,
+)
+
+internal data class StreamingSearchItemDto(
+    val video: StreamingVideoItemDto? = null,
+)
+
+internal data class StreamingSearchResponseDto(
+    val statusCode: Int? = null,
+    val data: List<StreamingSearchItemDto>? = null,
+    val videos: List<StreamingVideoItemDto>? = null,
+    val nextCursor: Long = 0,
+    val hasMore: Boolean = false,
+    val searchNilInfo: SearchNilInfoDto? = null,
+)
+
+internal data class StreamingVideoDetailResponseDto(
+    val statusCode: Int? = null,
+    val video: StreamingVideoItemDto? = null,
+)

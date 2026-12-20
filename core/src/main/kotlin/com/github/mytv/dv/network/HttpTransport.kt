@@ -8,7 +8,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.*
+import okio.BufferedSource
 import java.io.IOException
+import java.io.InputStream
 import kotlin.coroutines.resumeWithException
 
 /** Owns response closure, bounded reads, cancellation and safe transport errors. */
@@ -131,6 +133,77 @@ class HttpTransport @JvmOverloads constructor(
             source.request(maxBytes + 1)
             if (source.buffer.size > maxBytes) throw ApiException.InvalidResponse()
             return source.readByteArray().decodeToString()
+        }
+
+        /**
+         * Returns true when [source] contains only an optional UTF-8 BOM and ASCII whitespace
+         * without buffering the entire response body into memory.
+         *
+         * Normal JSON bodies return after peeking the first byte. Only pure-blank / pure-BOM 200
+         * responses trigger retry; non-blank bodies starting with a UTF-8 BOM still fail as
+         * [ApiException.InvalidResponse] downstream, matching `Json.parseToJsonElement`.
+         */
+        fun isBlankResponseBody(source: BufferedSource, maxBytes: Long = DEFAULT_MAX_BODY_BYTES): Boolean {
+            source.peek().use { peek ->
+                var scanned = 0L
+                if (peek.request(3) &&
+                    peek.buffer[0] == 0xEF.toByte() &&
+                    peek.buffer[1] == 0xBB.toByte() &&
+                    peek.buffer[2] == 0xBF.toByte()
+                ) {
+                    peek.skip(3)
+                    scanned += 3L
+                    if (scanned > maxBytes) throw ApiException.InvalidResponse()
+                }
+                while (peek.request(1)) {
+                    val b = peek.readByte().toInt() and 0xFF
+                    scanned += 1L
+                    if (scanned > maxBytes) throw ApiException.InvalidResponse()
+                    if (b != 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) {
+                        return false
+                    }
+                }
+                return true
+            }
+        }
+
+        fun openBoundedStream(response: Response, maxBytes: Long = DEFAULT_MAX_BODY_BYTES): InputStream {
+            val source = response.body?.source() ?: throw ApiException.InvalidResponse()
+            return BoundedInputStream(source.inputStream(), maxBytes)
+        }
+
+        private class BoundedInputStream(
+            private val delegate: InputStream,
+            private val maxBytes: Long,
+        ) : InputStream() {
+            private var totalRead = 0L
+
+            override fun read(): Int {
+                if (totalRead > maxBytes) throw ApiException.InvalidResponse()
+                val next = delegate.read()
+                if (next == -1) return -1
+                totalRead += 1L
+                if (totalRead > maxBytes) throw ApiException.InvalidResponse()
+                return next
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (off < 0 || len < 0 || len > b.size - off) throw IndexOutOfBoundsException()
+                if (totalRead > maxBytes) throw ApiException.InvalidResponse()
+                if (len == 0) return 0
+                val remaining = maxBytes - totalRead
+                val maxAllowed = if (remaining >= Int.MAX_VALUE) len else minOf(len, (remaining + 1L).toInt())
+                val count = delegate.read(b, off, maxAllowed)
+                if (count > 0) {
+                    totalRead += count.toLong()
+                    if (totalRead > maxBytes) throw ApiException.InvalidResponse()
+                }
+                return count
+            }
+
+            override fun close() {
+                delegate.close()
+            }
         }
     }
 }

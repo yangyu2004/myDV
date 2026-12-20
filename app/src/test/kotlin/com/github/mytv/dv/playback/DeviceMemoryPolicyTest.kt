@@ -62,6 +62,8 @@ class DeviceMemoryPolicyTest {
         assertEquals(1, sourcePreload.maxAheadItems)
         assertEquals(1_500L, sourcePreload.primaryDurationMs)
         assertEquals(0L, sourcePreload.secondaryDurationMs)
+
+        assertEquals(1, DeviceMemoryPolicy.resolveRecommendationConcurrency(tier))
     }
 
     @Test
@@ -137,6 +139,8 @@ class DeviceMemoryPolicyTest {
         assertEquals(2, sourcePreload.maxAheadItems)
         assertEquals(2_000L, sourcePreload.primaryDurationMs)
         assertEquals(0L, sourcePreload.secondaryDurationMs)
+
+        assertEquals(2, DeviceMemoryPolicy.resolveRecommendationConcurrency(tier))
     }
 
     @Test
@@ -211,6 +215,8 @@ class DeviceMemoryPolicyTest {
         assertEquals(2, sourcePreload.maxAheadItems)
         assertEquals(2_500L, sourcePreload.primaryDurationMs)
         assertEquals(1_000L, sourcePreload.secondaryDurationMs)
+
+        assertEquals(4, DeviceMemoryPolicy.resolveRecommendationConcurrency(tier))
     }
 
     // ------------------------------------------------------------------------
