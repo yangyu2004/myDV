@@ -72,6 +72,7 @@ import com.github.mytv.dv.feature.navigation.NavigationDrawerDialog
 import com.github.mytv.dv.feature.player.LivePlayerScreen
 import com.github.mytv.dv.feature.player.PlaybackCheckpoint
 import com.github.mytv.dv.feature.player.VideoPlayerScreen
+import com.github.mytv.dv.feature.player.VideoResumeMemory
 import com.github.mytv.dv.feature.settings.PlaybackSettings
 import com.github.mytv.dv.playback.MediaCache
 
@@ -243,6 +244,12 @@ private fun AccountBrowserContent(
             },
         ),
     ) { mutableMapOf() }
+    val videoResumeMemory = rememberSaveable(
+        saver = listSaver<VideoResumeMemory, Any>(
+            save = { it.toSavedList() },
+            restore = { VideoResumeMemory.fromSavedList(it) },
+        ),
+    ) { VideoResumeMemory() }
     val lastPlayedItemByPage = rememberSaveable(
         saver = listSaver<MutableMap<Long, String>, Any>(
             save = { entries -> entries.flatMap { (pageId, mediaId) -> listOf(pageId, mediaId) } },
@@ -395,46 +402,68 @@ private fun AccountBrowserContent(
                 isExternalOverlayOpen = isNavigationVisible || isExternalDialogVisible || state.isDetailVisible,
                 decoderStrategy = settings.decoderStrategy,
                 showPlayerClock = settings.showPlayerClock,
+                roomIndex = state.liveRooms.indexOfFirst { it.roomId == state.playingLiveRoom.roomId },
+                roomCount = state.liveRooms.size,
             )
-            state.playingVideoId != null -> VideoPlayerScreen(
-                state.videos.items,
-                state.playingVideoId,
-                settings,
-                cache,
-                {
-                    playbackCheckpoints.remove(currentPageId)
-                    model.closePlayer()
-                },
-                { offset ->
-                    playbackCheckpoints.remove(currentPageId)
-                    model.playAdjacentVideo(offset)
-                },
-                onSettings = onSettings,
-                onDetails = model::showVideoDetail,
-                createDanmakuSession = model::createDanmakuSession,
-                resumeCheckpoint = playbackCheckpoints[currentPageId],
-                onCheckpoint = { checkpoint ->
-                    if (model.hasRetainedPlayback(currentPageId, checkpoint.mediaId)) {
-                        playbackCheckpoints[currentPageId] = checkpoint
-                    } else {
+            state.playingVideoId != null -> {
+                val playingId = state.playingVideoId
+                val pageCheckpoint = playbackCheckpoints[currentPageId]?.takeIf { it.mediaId == playingId }
+                // Freeze the initial history resume position for this visit so boundary/wait presses
+                // that flush the active video cannot flip isAutoResumedFromHistory mid-playback.
+                val initialHistoryResumePos = remember(currentPageId, playingId) {
+                    if (playbackCheckpoints[currentPageId]?.mediaId == playingId) null
+                    else videoResumeMemory[playingId]
+                }
+                val effectiveResumeCheckpoint = pageCheckpoint
+                    ?: initialHistoryResumePos?.let { PlaybackCheckpoint(playingId, it, shouldPlay = true) }
+                VideoPlayerScreen(
+                    state.videos.items,
+                    playingId,
+                    settings,
+                    cache,
+                    {
                         playbackCheckpoints.remove(currentPageId)
-                    }
-                },
-                onOpenNavigation = { isNavigationVisible = true },
-                onRefreshPlaybackUrl = model::refreshVideoPlaybackUrl,
-                isExternalOverlayOpen = isNavigationVisible || isExternalDialogVisible || state.isDetailVisible,
-                isWaitingForNextVideo = state.isWaitingForNextVideo,
-                onToggleDetails = model::toggleVideoDetail,
-                interactionError = state.interactionError,
-                onDismissInteractionError = model::dismissInteractionError,
-                allowBackClose = !isImmersiveRecommendedRoot,
-                onExitApp = onExit,
-                externalDanmakuRetryTrigger = externalDanmakuRetryTrigger,
-                onDanmakuErrorChanged = onDanmakuErrorChanged,
-            )
+                        model.closePlayer()
+                    },
+                    { offset ->
+                        playbackCheckpoints.remove(currentPageId)
+                        model.playAdjacentVideo(offset)
+                    },
+                    onSettings = onSettings,
+                    onDetails = model::showVideoDetail,
+                    createDanmakuSession = model::createDanmakuSession,
+                    resumeCheckpoint = effectiveResumeCheckpoint,
+                    onCheckpoint = { checkpoint ->
+                        if (model.hasRetainedPlayback(currentPageId, checkpoint.mediaId)) {
+                            playbackCheckpoints[currentPageId] = checkpoint
+                        } else {
+                            playbackCheckpoints.remove(currentPageId)
+                        }
+                    },
+                    onSaveProgress = { mediaId, posMs, durMs, ended ->
+                        videoResumeMemory.record(mediaId, posMs, durMs, ended)
+                    },
+                    isAutoResumedFromHistory = pageCheckpoint == null && initialHistoryResumePos != null,
+                    hasMoreVideos = state.videos.hasMore,
+                    onOpenNavigation = { isNavigationVisible = true },
+                    onRefreshPlaybackUrl = model::refreshVideoPlaybackUrl,
+                    isExternalOverlayOpen = isNavigationVisible || isExternalDialogVisible || state.isDetailVisible,
+                    isWaitingForNextVideo = state.isWaitingForNextVideo,
+                    onToggleDetails = model::toggleVideoDetail,
+                    interactionError = state.interactionError,
+                    onDismissInteractionError = model::dismissInteractionError,
+                    allowBackClose = !isImmersiveRecommendedRoot,
+                    onExitApp = onExit,
+                    externalDanmakuRetryTrigger = externalDanmakuRetryTrigger,
+                    onDanmakuErrorChanged = onDanmakuErrorChanged,
+                )
+            }
             isImmersiveRecommendedRoot -> ImmersiveFeedStatusView(
                 state = state,
-                onRetry = model::refresh,
+                onRetry = {
+                    state.videos.items.forEach { videoResumeMemory.clear(it.videoId) }
+                    model.refresh()
+                },
                 onLoadMore = model::loadNextPage,
                 onOpenNavigation = {
                     shouldRestoreNavigationFocus = true
@@ -489,7 +518,10 @@ private fun AccountBrowserContent(
                                 model::openUser,
                                 model::returnToCurrentUser,
                                 model::loadNextPage,
-                                model::refresh,
+                                {
+                                    state.videos.items.forEach { videoResumeMemory.clear(it.videoId) }
+                                    model.refresh()
+                                },
                                 onSettings = onSettings,
                                 onSignOut = model::signOut,
                                 onNavigateBack = model::navigateBack,
@@ -516,7 +548,10 @@ private fun AccountBrowserContent(
                                     model.playLiveRoom(room)
                                 },
                                 onNext = model::loadNextPage,
-                                onRefresh = model::refresh,
+                                onRefresh = {
+                                    state.videos.items.forEach { videoResumeMemory.clear(it.videoId) }
+                                    model.refresh()
+                                },
                                 onSearchLanding = model::showSearchLanding,
                                 overrideReturnKey = overrideReturnKey,
                                 onOverrideReturnConsumed = consumeOverride,

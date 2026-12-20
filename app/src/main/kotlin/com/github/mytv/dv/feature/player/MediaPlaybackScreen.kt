@@ -82,11 +82,23 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal val NoOpAdjacent: (Int) -> Unit = {}
 
+internal data class OverlayProgressSnapshot(
+    val positionMillis: Long,
+    val durationMillis: Long,
+    val bufferedMillis: Long,
+) {
+    companion object {
+        val EMPTY = OverlayProgressSnapshot(0L, 0L, 0L)
+    }
+}
+
 internal data class PlaybackOverlayState(
     val isPaused: Boolean,
     val interactionTick: Int,
     val isDialogOrErrorOpen: Boolean,
     val isSeeking: Boolean = false,
+    val isBuffering: Boolean = false,
+    val readProgressSnapshot: () -> OverlayProgressSnapshot = { OverlayProgressSnapshot.EMPTY },
 )
 
 private val RANGE_REJECTED_HTTP_CODES = setOf(400, 403, 405, 416, 501)
@@ -224,6 +236,7 @@ internal fun MediaPlaybackScreen(
     danmakuSettings: DanmakuSettings = DanmakuSettings(),
     resumeCheckpoint: PlaybackCheckpoint? = null,
     onCheckpoint: (PlaybackCheckpoint) -> Unit = {},
+    onSaveProgress: (mediaId: String, positionMillis: Long, durationMillis: Long, hasEnded: Boolean) -> Unit = { _, _, _, _ -> },
     fallbackUrls: List<String> = emptyList(),
     onOpenNavigation: (() -> Unit)? = null,
     onRefreshUrl: (suspend () -> String?)? = null,
@@ -453,7 +466,24 @@ internal fun MediaPlaybackScreen(
     val currentPreloadQuality by rememberUpdatedState(preloadQuality)
     val currentFallbackUrls by rememberUpdatedState(fallbackUrls)
     val saveCheckpoint by rememberUpdatedState(onCheckpoint)
+    val latestOnSaveProgress by rememberUpdatedState(onSaveProgress)
     val refreshUrlCallback by rememberUpdatedState(onRefreshUrl)
+
+    fun flushActiveMediaProgress(forceEndedMediaId: String? = null) {
+        if (isLive) return
+        if (forceEndedMediaId != null) {
+            latestOnSaveProgress(forceEndedMediaId, 0L, 0L, true)
+            return
+        }
+        if (player.isReleased) return
+        val item = player.currentMediaItem ?: return
+        if (player.playbackState == Player.STATE_IDLE) return
+        val ended = player.playbackState == Player.STATE_ENDED
+        val positionMillis = if (ended) 0L else player.currentPosition.coerceAtLeast(0L)
+        val durationMillis = player.duration.coerceAtLeast(0L)
+        latestOnSaveProgress(item.mediaId, positionMillis, durationMillis, ended)
+    }
+    val currentFlushActiveMediaProgress by rememberUpdatedState(::flushActiveMediaProgress)
     val currentMenuKeyOverride by rememberUpdatedState(onMenuKeyOverride)
     val currentDoubleConfirm by rememberUpdatedState(onDoubleConfirm)
     val currentLongConfirm by rememberUpdatedState(onLongConfirm)
@@ -579,6 +609,7 @@ internal fun MediaPlaybackScreen(
     }
 
     fun handleClose() {
+        flushActiveMediaProgress(null)
         isExplicitlyClosing = true
         onClose()
     }
@@ -721,10 +752,13 @@ internal fun MediaPlaybackScreen(
                 preloadCoordinator?.clearPending()
                 error = emptyUrlMessage ?: if (isLive) "直播已结束或暂无可用直播流" else "此内容暂无可播放地址"
             } else {
+                if (!isLive && currentItem != null && currentItem.mediaId != mediaId) {
+                    flushActiveMediaProgress(null)
+                }
                 val fallbackPosition = pendingFallbackPositionMs
                 val fallbackPlay = pendingFallbackShouldPlay
                 val isSameMedia = player.currentMediaItem?.mediaId == mediaId
-                val resume = savedCheckpoint.takeIf { player.currentMediaItem == null && it.mediaId == mediaId }
+                val resume = savedCheckpoint.takeIf { !isSameMedia && it.mediaId == mediaId }
                 val position = when {
                     isLive -> 0L
                     fallbackPosition != null -> fallbackPosition
@@ -1209,6 +1243,7 @@ internal fun MediaPlaybackScreen(
                     autoAdvancedRenderedMediaId.set(null)
                     val previousId = currentMediaId
                     if (newId != previousId) {
+                        currentFlushActiveMediaProgress(previousId)
                         renderedAttemptKey = null
                         val step = PlaybackPlaylistPlanner.computeAutoTransitionStep(
                             queueMediaIds = currentAdjacentQueue.map { it.mediaId },
@@ -1263,7 +1298,10 @@ internal fun MediaPlaybackScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 playerPlaybackState = playbackState
                 syncAudioOnlyState()
-                if (playbackState == Player.STATE_ENDED) advance(1)
+                if (playbackState == Player.STATE_ENDED) {
+                    currentFlushActiveMediaProgress(player.currentMediaItem?.mediaId ?: currentMediaId)
+                    advance(1)
+                }
             }
         }
         // Avoid cancelling/restarting preload on initial mount when lifecycle is already STARTED.
@@ -1291,6 +1329,9 @@ internal fun MediaPlaybackScreen(
         player.addListener(listener)
         lifecycle.addObserver(observer)
         onDispose {
+            if (!isLive) {
+                currentFlushActiveMediaProgress(null)
+            }
             if (!isExplicitlyClosing) {
                 captureCheckpoint()?.let(saveCheckpoint)
             }
@@ -1347,7 +1388,10 @@ internal fun MediaPlaybackScreen(
                                 isMenuVisible = !isMenuVisible
                             }
                         }
-                        onAdjacentVideo = { advance(it) }
+                        onAdjacentVideo = { offset ->
+                            currentFlushActiveMediaProgress(null)
+                            advance(offset)
+                        }
                         setShowFastForwardButton(!isLive)
                         setShowRewindButton(!isLive)
                         ensurePlayerFocus()
@@ -1440,6 +1484,37 @@ internal fun MediaPlaybackScreen(
         }
         val isDialogOrErrorOpen = error != null || isMenuVisible || isExternalOverlayOpen
         val seekHudVisible = !isLive && isSeekPreviewVisible && !isDialogOrErrorOpen && !isWaitingForNextVideo
+        val rawIsBuffering = playerPlaybackState == Player.STATE_BUFFERING &&
+            isPlayerPlayWhenReady &&
+            error == null &&
+            !isExplicitlyClosing &&
+            isLifecycleStarted
+        var showDebouncedBuffering by remember(mediaId) { mutableStateOf(false) }
+        LaunchedEffect(rawIsBuffering, mediaId) {
+            if (!rawIsBuffering) {
+                showDebouncedBuffering = false
+            } else {
+                delay(450L)
+                showDebouncedBuffering = true
+            }
+        }
+        val readProgressSnapshot: () -> OverlayProgressSnapshot = remember(player, mediaId) {
+            {
+                if (
+                    player.isReleased ||
+                    player.playbackState == Player.STATE_IDLE ||
+                    player.currentMediaItem?.mediaId != mediaId
+                ) {
+                    OverlayProgressSnapshot.EMPTY
+                } else {
+                    OverlayProgressSnapshot(
+                        positionMillis = player.currentPosition.coerceAtLeast(0L),
+                        durationMillis = player.duration.coerceAtLeast(0L),
+                        bufferedMillis = player.bufferedPosition.coerceAtLeast(0L),
+                    )
+                }
+            }
+        }
         if (overlayContent != null) {
             val isPaused = !isPlayerPlayWhenReady &&
                 playerPlaybackState != Player.STATE_IDLE &&
@@ -1450,9 +1525,14 @@ internal fun MediaPlaybackScreen(
                     interactionTick = interactionTick,
                     isDialogOrErrorOpen = isDialogOrErrorOpen,
                     isSeeking = seekHudVisible,
+                    isBuffering = showDebouncedBuffering,
+                    readProgressSnapshot = readProgressSnapshot,
                 ),
             )
         }
+        DouyinBufferingPill(
+            visible = showDebouncedBuffering && !isDialogOrErrorOpen && !seekHudVisible && !isWaitingForNextVideo,
+        )
         PlaybackSeekHud(
             stateProvider = { seekPreview },
             visible = seekHudVisible,
@@ -1516,7 +1596,10 @@ internal fun MediaPlaybackScreen(
                 onRetryDanmaku = { danmakuRetryTrigger++ },
                 allowClosePlayer = allowBackClose,
                 onExitApp = onExitApp,
-                onSkipNext = if (!isLive && onAdjacent !== NoOpAdjacent) ({ onAdjacent(1) }) else null,
+                onSkipNext = if (!isLive && onAdjacent !== NoOpAdjacent) ({
+                    flushActiveMediaProgress(null)
+                    onAdjacent(1)
+                }) else null,
             )
         }
     }

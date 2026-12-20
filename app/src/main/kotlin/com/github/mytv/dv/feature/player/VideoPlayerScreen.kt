@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,9 @@ internal fun VideoPlayerScreen(
     createDanmakuSession: (String) -> DanmakuPlaybackSession? = { null },
     resumeCheckpoint: PlaybackCheckpoint? = null,
     onCheckpoint: (PlaybackCheckpoint) -> Unit = {},
+    onSaveProgress: (mediaId: String, positionMillis: Long, durationMillis: Long, hasEnded: Boolean) -> Unit = { _, _, _, _ -> },
+    isAutoResumedFromHistory: Boolean = false,
+    hasMoreVideos: Boolean = true,
     onOpenNavigation: (() -> Unit)? = null,
     onRefreshPlaybackUrl: (suspend (String) -> String?)? = null,
     isExternalOverlayOpen: Boolean = false,
@@ -76,6 +80,25 @@ internal fun VideoPlayerScreen(
     var actionBannerTick by remember(selectedVideoId) { mutableIntStateOf(0) }
     var actionBanner by remember(selectedVideoId) { mutableStateOf<PlayerActionBanner?>(null) }
     var wakeOverlayTick by remember(selectedVideoId) { mutableIntStateOf(0) }
+    var hasShownResumeToast by rememberSaveable(selectedVideoId) { mutableStateOf(false) }
+
+    LaunchedEffect(selectedVideoId, isAutoResumedFromHistory) {
+        if (
+            !hasShownResumeToast &&
+            isAutoResumedFromHistory &&
+            resumeCheckpoint != null &&
+            resumeCheckpoint.mediaId == selectedVideoId &&
+            resumeCheckpoint.positionMillis >= VideoResumePolicy.MIN_RESUME_POSITION_MILLIS
+        ) {
+            hasShownResumeToast = true
+            actionBanner = PlayerActionBanner(
+                text = "已从 ${RemoteSeekMath.formatClock(resumeCheckpoint.positionMillis)} 继续播放",
+                accentColor = TvCinemaTokens.IceCyan,
+                glyph = "↻",
+            )
+            actionBannerTick++
+        }
+    }
 
     LaunchedEffect(actionBannerTick, selectedVideoId) {
         if (actionBannerTick <= 0) return@LaunchedEffect
@@ -263,6 +286,27 @@ internal fun VideoPlayerScreen(
         null
     }
 
+    val handleAdjacent: (Int) -> Unit = { offset ->
+        val hint = resolveAdjacentBoundaryHint(
+            selectedIndex = selectedIndex,
+            itemCount = items.size,
+            offset = offset,
+            hasMore = hasMoreVideos,
+            isWaitingForNext = isWaitingForNextVideo,
+            noun = "条视频",
+        )
+        if (hint != null) {
+            actionBanner = PlayerActionBanner(
+                text = hint,
+                accentColor = DouyinWebColors.TopicGold,
+                glyph = if (offset < 0) "↑" else "↓",
+            )
+            actionBannerTick++
+            wakeOverlayTick++
+        }
+        onAdjacent(offset)
+    }
+
     MediaPlaybackScreen(
         mediaId = selectedVideoId,
         url = url,
@@ -271,13 +315,14 @@ internal fun VideoPlayerScreen(
         preloadUrls = preloadUrls,
         playbackSpeed = settings.playbackSpeed,
         onClose = onClose,
-        onAdjacent = onAdjacent,
+        onAdjacent = handleAdjacent,
         onSettings = onSettings,
         onDetails = onDetails,
         danmakuSession = danmakuSession,
         danmakuSettings = settings.danmaku,
         resumeCheckpoint = resumeCheckpoint,
         onCheckpoint = onCheckpoint,
+        onSaveProgress = onSaveProgress,
         fallbackUrls = fallbackUrls,
         onOpenNavigation = onOpenNavigation,
         onRefreshUrl = refreshCurrentUrl,
@@ -338,6 +383,12 @@ internal fun VideoPlayerScreen(
             DouyinVideoImmersiveOverlay(
                 video = selected,
                 visible = isOverlayVisible && !overlayState.isDialogOrErrorOpen && !overlayState.isSeeking,
+            )
+            DouyinImmersiveProgressBar(
+                mediaId = selectedVideoId,
+                visible = (isOverlayVisible || overlayState.isPaused) && !overlayState.isDialogOrErrorOpen && !overlayState.isSeeking,
+                isPaused = overlayState.isPaused,
+                readProgressSnapshot = overlayState.readProgressSnapshot,
             )
             DouyinDoubleTapHeartBurst(burstTick = heartBurstTick)
             DouyinActionToastPill(

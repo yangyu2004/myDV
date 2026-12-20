@@ -299,6 +299,36 @@ class SettingsAndStorageResilienceTest {
         assertNull(rawValue)
     }
 
+    @Test fun encryptedSessionStoreDoesNotDiscardKeyWhenPreferenceReadFails(): Unit = runBlocking {
+        var removeCalls = 0
+        var deleteKeyCalls = 0
+        val failingStorage = object : EncryptedSessionStore.RawCookieStorage {
+            override fun read(): String? = throw IllegalStateException("Temporary preference read failure")
+            override fun write(value: String): Boolean = true
+            override fun remove(): Boolean {
+                removeCalls++
+                return true
+            }
+        }
+        val crypto = object : EncryptedSessionStore.SessionCryptoEngine {
+            override fun encrypt(plaintext: ByteArray) = error("Encryption must not run")
+            override fun decrypt(iv: ByteArray, ciphertext: ByteArray) = error("Decryption must not run")
+            override fun deleteKey() {
+                deleteKeyCalls++
+            }
+        }
+
+        try {
+            EncryptedSessionStore(failingStorage, crypto).readCookie()
+            fail("Expected SessionStorageException when preference read fails")
+        } catch (_: SessionStorageException) {
+            // Expected.
+        }
+
+        assertEquals("A transient read failure must preserve the encrypted value", 0, removeCalls)
+        assertEquals("A transient read failure must preserve the Keystore key", 0, deleteKeyCalls)
+    }
+
     @Test fun encryptedSessionStoreWrapsClearFailureInSessionStorageException(): Unit = runBlocking {
         val failingStorage = object : EncryptedSessionStore.RawCookieStorage {
             override fun read(): String? = null

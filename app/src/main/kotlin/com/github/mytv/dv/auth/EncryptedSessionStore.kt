@@ -28,8 +28,16 @@ class EncryptedSessionStore internal constructor(
     )
 
     override suspend fun readCookie(): SessionCookie? = withContext(Dispatchers.IO) {
+        val encoded = try {
+            storage.read()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: Exception) {
+            // A transient preference read failure says nothing about the ciphertext or key.
+            throw SessionStorageException()
+        } ?: return@withContext null
+
         try {
-            val encoded = storage.read() ?: return@withContext null
             val parts = encoded.split(':')
             require(parts.size == 2)
             val iv = decodeBase64(parts[0])

@@ -67,13 +67,13 @@ val appIdProvider = buildOption("mydv.applicationId", "MYDV_APPLICATION_ID")
 val appVersionCodeProvider = intRangeOption(
     "mydv.versionCode",
     "MYDV_VERSION_CODE",
-    251,
+    253,
     { it > 0 },
     "must be a positive integer",
 )
 
 val appVersionNameProvider = buildOption("mydv.versionName", "MYDV_VERSION_NAME")
-    .orElse("2.5.1")
+    .orElse("2.5.3")
 
 val appLabelProvider = buildOption("mydv.appLabel", "MYDV_APP_LABEL")
     .map { raw ->

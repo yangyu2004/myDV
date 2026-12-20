@@ -136,6 +136,8 @@ class DouyinPlayerFastStartAndOverlayTest {
         )
         assertNull(formatDouyinPublishDateJavaTime(0L, nowInstant))
         assertNull(formatDouyinPublishDateCalendar(-5L, nowInstant.toEpochMilli()))
+        assertNull(formatDouyinPublishDateJavaTime(Long.MAX_VALUE, nowInstant))
+        assertNull(formatDouyinPublishDateCalendar(Long.MAX_VALUE, nowInstant.toEpochMilli()))
     }
 
     @Test

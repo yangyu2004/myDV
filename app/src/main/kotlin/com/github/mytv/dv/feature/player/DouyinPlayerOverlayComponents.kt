@@ -24,6 +24,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +88,7 @@ import com.github.mytv.dv.feature.common.formatCount
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Calendar
@@ -133,13 +136,17 @@ internal fun formatDouyinPublishDateJavaTime(
     nowInstant: Instant = Instant.now(),
 ): String? {
     if (createdAtSeconds <= 0L) return null
-    val shanghaiZone = ZoneId.of(SHANGHAI_ZONE_ID)
-    val publishDate = Instant.ofEpochSecond(createdAtSeconds).atZone(shanghaiZone).toLocalDate()
-    val currentYear = nowInstant.atZone(shanghaiZone).year
-    return if (publishDate.year == currentYear) {
-        "${publishDate.monthValue}月${publishDate.dayOfMonth}日"
-    } else {
-        "${publishDate.year}年${publishDate.monthValue}月${publishDate.dayOfMonth}日"
+    return try {
+        val shanghaiZone = ZoneId.of(SHANGHAI_ZONE_ID)
+        val publishDate = Instant.ofEpochSecond(createdAtSeconds).atZone(shanghaiZone).toLocalDate()
+        val currentYear = nowInstant.atZone(shanghaiZone).year
+        if (publishDate.year == currentYear) {
+            "${publishDate.monthValue}月${publishDate.dayOfMonth}日"
+        } else {
+            "${publishDate.year}年${publishDate.monthValue}月${publishDate.dayOfMonth}日"
+        }
+    } catch (_: DateTimeException) {
+        null
     }
 }
 
@@ -148,9 +155,11 @@ internal fun formatDouyinPublishDateCalendar(
     nowEpochMillis: Long = System.currentTimeMillis(),
 ): String? {
     if (createdAtSeconds <= 0L) return null
+    if (createdAtSeconds > Long.MAX_VALUE / 1_000L) return null
+    val publishMillis = createdAtSeconds * 1_000L
     val shanghaiZone = TimeZone.getTimeZone(SHANGHAI_ZONE_ID)
     val publishCalendar = Calendar.getInstance(shanghaiZone, Locale.CHINA).apply {
-        timeInMillis = createdAtSeconds * 1_000L
+        timeInMillis = publishMillis
     }
     val nowCalendar = Calendar.getInstance(shanghaiZone, Locale.CHINA).apply {
         timeInMillis = nowEpochMillis
@@ -433,6 +442,153 @@ internal fun BoxScope.DouyinActionToastPill(banner: PlayerActionBanner?) {
     }
 }
 
+private const val OVERLAY_PROGRESS_POLL_MILLIS = 250L
+
+internal fun formatOverlayTimeBadge(positionMillis: Long, durationMillis: Long): String? {
+    if (durationMillis <= 0L) return null
+    val clampedPosition = positionMillis.coerceIn(0L, durationMillis)
+    return "${RemoteSeekMath.formatClock(clampedPosition)} / ${RemoteSeekMath.formatClock(durationMillis)}"
+}
+
+/**
+ * Lightweight edge-hugging progress bar and paused time badge. Only polls when visible and playing,
+ * keeping steady-state playback at zero recomposition overhead.
+ */
+@Composable
+internal fun BoxScope.DouyinImmersiveProgressBar(
+    mediaId: String,
+    visible: Boolean,
+    isPaused: Boolean,
+    readProgressSnapshot: () -> OverlayProgressSnapshot,
+) {
+    val latestReadSnapshot by rememberUpdatedState(readProgressSnapshot)
+    var snapshot by remember(mediaId) { mutableStateOf(OverlayProgressSnapshot.EMPTY) }
+
+    LaunchedEffect(mediaId, visible, isPaused) {
+        if (!visible) return@LaunchedEffect
+        snapshot = latestReadSnapshot()
+        if (isPaused) return@LaunchedEffect
+        while (true) {
+            delay(OVERLAY_PROGRESS_POLL_MILLIS)
+            snapshot = latestReadSnapshot()
+        }
+    }
+
+    val duration = snapshot.durationMillis
+    val hasDuration = duration > 0L
+    AnimatedVisibility(
+        visible = visible && hasDuration,
+        enter = fadeIn(animationSpec = tween(durationMillis = 120)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .clearAndSetSemantics {},
+    ) {
+        val currentDuration = snapshot.durationMillis.coerceAtLeast(1L)
+        val playedFraction = (snapshot.positionMillis.toFloat() / currentDuration.toFloat()).coerceIn(0f, 1f)
+        val bufferedFraction = (snapshot.bufferedMillis.toFloat() / currentDuration.toFloat()).coerceIn(0f, 1f)
+        val trackHeight = if (isPaused) 4.5.dp else 3.dp
+        val timeBadge = if (isPaused) {
+            formatOverlayTimeBadge(snapshot.positionMillis, snapshot.durationMillis)
+        } else {
+            null
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (timeBadge != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xB3070A10),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier.padding(start = 28.dp, bottom = 10.dp),
+                ) {
+                    Text(
+                        text = timeBadge,
+                        color = Color(0xF2FFFFFF),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(trackHeight),
+            ) {
+                drawRect(
+                    color = Color.White.copy(alpha = 0.20f),
+                    size = size,
+                )
+                if (bufferedFraction > 0f) {
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.38f),
+                        size = Size(size.width * bufferedFraction, size.height),
+                    )
+                }
+                if (playedFraction > 0f) {
+                    drawRect(
+                        color = DouyinWebColors.LikeRed,
+                        size = Size(size.width * playedFraction, size.height),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Non-focusable breathing pill shown only after playback stays in buffering past the debounce window. */
+@Composable
+internal fun BoxScope.DouyinBufferingPill(visible: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180)),
+        modifier = Modifier
+            .align(Alignment.Center)
+            .clearAndSetSemantics {},
+    ) {
+        val transition = rememberInfiniteTransition(label = "bufferingDot")
+        val dotAlpha by transition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "bufferingDotAlpha",
+        )
+        Surface(
+            shape = CircleShape,
+            color = Color(0xCC10141F),
+            border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.16f)),
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .graphicsLayer { alpha = dotAlpha }
+                        .clip(CircleShape)
+                        .background(TvCinemaTokens.IceCyan),
+                )
+                Text(
+                    text = "正在缓冲…",
+                    color = Color(0xF2FFFFFF),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun BoxScope.DouyinVideoImmersiveOverlay(
     video: VideoItem?,
@@ -471,7 +627,7 @@ internal fun BoxScope.DouyinVideoImmersiveOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 28.dp, bottom = 26.dp, end = 112.dp)
+                    .padding(start = 28.dp, bottom = 48.dp, end = 112.dp)
                     .widthIn(max = 680.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
