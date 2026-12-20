@@ -258,11 +258,11 @@ class PlaybackUrlSelectorTest {
             selector.selectPlaybackPlan(hevcOnlyItem, VideoQuality.AUTO, DecoderStrategy.FORCE_H264, true),
         )
         assertEquals(
-            listOf(PlaybackCandidate("https://cdn.example/only-hevc.mp4", StreamCodec.HEVC)),
+            listOf(PlaybackCandidate("https://cdn.example/only-hevc.mp4", StreamCodec.HEVC, 1280, 720)),
             selector.selectPlaybackPlan(hevcOnlyItem, VideoQuality.AUTO, DecoderStrategy.SMART, false),
         )
         assertEquals(
-            listOf(PlaybackCandidate("https://cdn.example/only-hevc.mp4", StreamCodec.HEVC)),
+            listOf(PlaybackCandidate("https://cdn.example/only-hevc.mp4", StreamCodec.HEVC, 1280, 720)),
             selector.selectPlaybackPlan(hevcOnlyItem, VideoQuality.AUTO, DecoderStrategy.H264_FIRST, true),
         )
     }
@@ -390,6 +390,44 @@ class PlaybackUrlSelectorTest {
                 deviceSupportsHardwareHevc = false,
                 hardwareVideoLimits = h264OnlyDeviceLimits,
             ),
+        )
+    }
+
+    @Test
+    fun `selectPlaybackPlan propagates explicit and inferred candidate dimensions`() {
+        val item = VideoItem(
+            VideoMedia(
+                width = 1922,
+                height = 1080,
+                playAddressH264 = PlayAddress(listOf("https://cdn.example/1922.mp4"), width = 1922, height = 1080),
+                bitRates = listOf(
+                    BitRate(
+                        gearName = "normal_720_0",
+                        playAddressH264 = PlayAddress(listOf("https://cdn.example/720.mp4"), width = 1280, height = 720),
+                    ),
+                    BitRate(
+                        gearName = "lower_540_0",
+                        playAddressH264 = PlayAddress(listOf("https://cdn.example/540.mp4")),
+                    ),
+                ),
+            ),
+        )
+        val plan = selector.selectPlaybackPlan(
+            item = item,
+            quality = VideoQuality.AUTO,
+            strategy = DecoderStrategy.H264_FIRST,
+            deviceSupportsHardwareHevc = false,
+            hardwareVideoLimits = HardwareVideoLimits(
+                h264 = VideoDimensionLimit(maxLongSide = 1920, maxShortSide = 1088),
+            ),
+        )
+        assertEquals(
+            listOf(
+                PlaybackCandidate("https://cdn.example/720.mp4", StreamCodec.H264, 1280, 720),
+                PlaybackCandidate("https://cdn.example/540.mp4", StreamCodec.H264, 960, 540),
+                PlaybackCandidate("https://cdn.example/1922.mp4", StreamCodec.H264, 1922, 1080),
+            ),
+            plan,
         )
     }
 }

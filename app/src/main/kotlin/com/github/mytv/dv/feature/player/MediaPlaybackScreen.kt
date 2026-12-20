@@ -57,6 +57,7 @@ import com.github.mytv.dv.app.MyDvApplication
 import com.github.mytv.dv.domain.danmaku.DanmakuPlaybackSession
 import com.github.mytv.dv.domain.danmaku.DanmakuSettings
 import com.github.mytv.dv.domain.playback.DecoderStrategy
+import com.github.mytv.dv.domain.playback.HardwareVideoLimits
 import com.github.mytv.dv.domain.playback.StreamCodec
 import com.github.mytv.dv.domain.playback.VideoQuality
 import com.github.mytv.dv.feature.common.FallbackAsyncImage
@@ -65,6 +66,7 @@ import com.github.mytv.dv.playback.DecoderCapabilityChecker
 import com.github.mytv.dv.playback.DeviceMemoryPolicy
 import com.github.mytv.dv.playback.MediaCache
 import com.github.mytv.dv.playback.MediaTypeResolver
+import com.github.mytv.dv.playback.OversizeHardwareEvent
 import com.github.mytv.dv.playback.SafeVideoRenderersFactory
 import com.github.mytv.dv.playback.VideoPreloader
 import kotlinx.coroutines.CancellationException
@@ -114,6 +116,9 @@ private const val PLAYER_BUFFER_AFTER_REBUFFER_MS = 4_000
 private const val PLAYER_BACK_BUFFER_MS = 3_000
 private const val PRELOAD_START_MIN_BUFFER_MS = 2_000L
 private const val PRELOAD_BUFFER_WAIT_CAP_MS = 1_000L
+private const val LOW_MEM_PRELOAD_START_MIN_BUFFER_MS = 4_000L
+private const val LOW_MEM_PRELOAD_WAIT_CAP_MS = 2_500L
+private const val LOW_MEM_SOURCE_PRELOAD_SETTLE_DELAY_MS = 1_500L
 private const val PRELOAD_POLL_INTERVAL_MS = 150L
 private const val SOURCE_PRELOAD_WAIT_CAP_MS = 600L
 private const val COVER_FADE_OUT_MILLIS = 80
@@ -249,6 +254,9 @@ internal fun MediaPlaybackScreen(
     showControllerOnConfirm: Boolean = !isLive,
     decoderStrategy: DecoderStrategy = DecoderStrategy.H264_FIRST,
     candidateCodecs: Map<String, StreamCodec> = emptyMap(),
+    candidateDimensions: Map<String, Pair<Int, Int>> = emptyMap(),
+    hardwareVideoLimits: HardwareVideoLimits? = null,
+    deviceSupportsHardwareHevc: Boolean = false,
     emptyUrlMessage: String? = null,
     coverUrls: List<String> = emptyList(),
     coverTargetSizePx: Pair<Int, Int> = PLAYER_COVER_TARGET_SIZE,
@@ -261,11 +269,15 @@ internal fun MediaPlaybackScreen(
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val memoryTier = remember(context) { DeviceMemoryPolicy.resolveTier(context) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var useSoftwareFallback by remember(mediaId, decoderStrategy) { mutableStateOf(false) }
     var hasAttemptedSoftwareFallback by remember(mediaId, decoderStrategy) { mutableStateOf(false) }
     var pendingFallbackPositionMs by remember(mediaId) { mutableStateOf<Long?>(null) }
     var pendingFallbackShouldPlay by remember(mediaId) { mutableStateOf<Boolean?>(null) }
     val notifiedFallbackToasts = remember(mediaId, decoderStrategy) { mutableSetOf<String>() }
+    val triedOversizeIndices = remember(mediaId, decoderStrategy) { mutableSetOf<Int>() }
+    val oversizeCallbackRef = remember { AtomicReference<((ExoPlayer, OversizeHardwareEvent) -> Unit)?>(null) }
     val hasAdjacentHandler = onAdjacent !== NoOpAdjacent
     var playerRecoveryGeneration by remember(cache, isLive, hasAdjacentHandler, decoderStrategy) {
         mutableIntStateOf(0)
@@ -283,7 +295,6 @@ internal fun MediaPlaybackScreen(
         playerRecoveryGeneration,
     ) {
         val dataSource = if (isLive) cache.createStreamingDataSourceFactory() else cache.createDataSourceFactory()
-        val memoryTier = DeviceMemoryPolicy.resolveTier(context)
         val (minBufferMs, maxBufferMs) = DeviceMemoryPolicy.resolveBufferDurationsMs(memoryTier)
         val targetBufferBytes = DeviceMemoryPolicy.resolveTargetBufferBytes(context)
         val loadControl = DefaultLoadControl.Builder()
@@ -302,10 +313,17 @@ internal fun MediaPlaybackScreen(
             strategy = decoderStrategy,
             useSoftwareFallback = useSoftwareFallback,
         )
+        val sessionPlayerRef = AtomicReference<ExoPlayer?>(null)
         val renderersFactory = SafeVideoRenderersFactory(
             context = context,
             strategy = decoderStrategy,
             useSoftwareFallback = useSoftwareFallback,
+            onOversizeHardwareRejected = { event ->
+                mainHandler.post {
+                    val sourcePlayer = sessionPlayerRef.get() ?: return@post
+                    oversizeCallbackRef.get()?.invoke(sourcePlayer, event)
+                }
+            },
         )
             .setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
@@ -317,7 +335,7 @@ internal fun MediaPlaybackScreen(
                 mediaSourceFactory = mediaSourceFactory,
                 renderersFactory = renderersFactory,
                 loadControl = loadControl,
-            )
+            ).also { sessionPlayerRef.set(it.player) }
         } else {
             PlayerPreloadSession(
                 player = ExoPlayer.Builder(context, renderersFactory)
@@ -327,7 +345,7 @@ internal fun MediaPlaybackScreen(
                     .setReleaseTimeoutMs(PLAYER_RELEASE_TIMEOUT_MS)
                     .build(),
                 coordinator = null,
-            )
+            ).also { sessionPlayerRef.set(it.player) }
         }
     }
     val player = playerSession.player
@@ -337,6 +355,7 @@ internal fun MediaPlaybackScreen(
     var resumeOnStart by remember(player) { mutableStateOf(false) }
     var isPlayerPlayWhenReady by remember(player) { mutableStateOf(true) }
     var playerPlaybackState by remember(player) { mutableIntStateOf(Player.STATE_IDLE) }
+    var sourcePreloadSyncAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
     var renderedAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
     var preparedAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
     var audioOnlyAttemptKey by remember(player) { mutableStateOf<PlaybackAttemptKey?>(null) }
@@ -617,6 +636,74 @@ internal fun MediaPlaybackScreen(
     val currentHandleFallbackFailure by rememberUpdatedState(::handleFallbackFailure)
     val currentTriggerWedgedPlayerRecovery by rememberUpdatedState(::triggerWedgedPlayerRecovery)
     val currentPlaybackFailureMessage by rememberUpdatedState(::playbackFailureMessage)
+    val latestCandidateUrls by rememberUpdatedState(candidateUrls)
+    val latestCandidateIndex by rememberUpdatedState(candidateIndex)
+    val latestCandidateCodecs by rememberUpdatedState(candidateCodecs)
+    val latestCandidateDimensions by rememberUpdatedState(candidateDimensions)
+    val latestHardwareVideoLimits by rememberUpdatedState(hardwareVideoLimits)
+    val latestSupportsHardwareHevc by rememberUpdatedState(deviceSupportsHardwareHevc)
+    val latestDecoderStrategy by rememberUpdatedState(decoderStrategy)
+    val latestUseSoftwareFallback by rememberUpdatedState(useSoftwareFallback)
+    val latestIsLive by rememberUpdatedState(isLive)
+    val latestTriedOversizeIndices by rememberUpdatedState(triedOversizeIndices)
+    val latestNotifiedToasts by rememberUpdatedState(notifiedFallbackToasts)
+    DisposableEffect(Unit) {
+        oversizeCallbackRef.set { sourcePlayer, event ->
+            val activeMediaId = currentMediaId
+            val activeTargetUrl = currentActiveUrl
+            val playerCurrentItem = sourcePlayer.currentMediaItem
+            if (
+                sourcePlayer !== latestPlayer ||
+                sourcePlayer === wedgedPlayerRef.get() ||
+                isExplicitlyClosing ||
+                latestIsLive ||
+                latestUseSoftwareFallback ||
+                latestError != null ||
+                !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                activeTargetUrl == null ||
+                event.sourceMediaId != activeMediaId ||
+                event.sourceUrl != activeTargetUrl ||
+                playerCurrentItem?.mediaId != activeMediaId ||
+                playerCurrentItem.localConfiguration?.uri?.toString() != activeTargetUrl
+            ) {
+                return@set
+            }
+            val currentIdx = latestCandidateIndex
+            val decision = FirstFrameFallbackController.decideOversizeHardwareFallback(
+                candidateUrls = latestCandidateUrls,
+                candidateIndex = currentIdx,
+                candidateCodecs = latestCandidateCodecs,
+                candidateDimensions = latestCandidateDimensions,
+                strategy = latestDecoderStrategy,
+                hardwareVideoLimits = latestHardwareVideoLimits,
+                deviceSupportsHardwareHevc = latestSupportsHardwareHevc,
+                actualWidth = event.width,
+                actualHeight = event.height,
+                actualMimeType = event.mimeType,
+                triedOversizeIndices = latestTriedOversizeIndices,
+            ) ?: return@set
+            val nextIdx = decision.nextCandidateIndex ?: return@set
+            latestTriedOversizeIndices.add(currentIdx)
+            runCatching {
+                Log.i(
+                    "MyDvPlayback",
+                    "oversizeFallback mediaId=$activeMediaId actual=${event.width}x${event.height} " +
+                        "mime=${event.mimeType} from=$currentIdx to=$nextIdx",
+                )
+            }
+            decision.toastMessage?.let { toastText ->
+                if (latestNotifiedToasts.add(toastText)) {
+                    Toast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+                }
+            }
+            error = null
+            hasTypeProbeFailed = false
+            candidateIndex = nextIdx
+        }
+        onDispose {
+            oversizeCallbackRef.set(null)
+        }
+    }
 
     BackHandler(enabled = isMenuVisible || allowBackClose) {
         if (isMenuVisible) isMenuVisible = false else handleClose()
@@ -643,6 +730,7 @@ internal fun MediaPlaybackScreen(
                 error = null
                 pendingFailureError = null
                 hasTypeProbeFailed = false
+                triedOversizeIndices.clear()
                 candidateUrls = buildList {
                     add(freshUrl)
                     for (fallback in currentFallbackUrls) {
@@ -924,6 +1012,18 @@ internal fun MediaPlaybackScreen(
         val activeTargetUrl = activeUrl ?: return@LaunchedEffect
         if (coordinator != null) {
             if (!isReadyForPreload) return@LaunchedEffect
+            if (memoryTier == DeviceMemoryPolicy.MemoryTier.LOW) {
+                delay(LOW_MEM_SOURCE_PRELOAD_SETTLE_DELAY_MS)
+                withContext(Dispatchers.Main.immediate) {
+                    var waitedMs = 0L
+                    while (waitedMs < LOW_MEM_PRELOAD_WAIT_CAP_MS) {
+                        val bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+                        if (bufferedAheadMs >= LOW_MEM_PRELOAD_START_MIN_BUFFER_MS || !player.playWhenReady) break
+                        delay(PRELOAD_POLL_INTERVAL_MS)
+                        waitedMs += PRELOAD_POLL_INTERVAL_MS
+                    }
+                }
+            }
             withContext(Dispatchers.Main.immediate) {
                 val upcoming = MediaPreloadPlanner.extractUpcomingItems(
                     adjacentQueue = adjacentQueue,
@@ -932,6 +1032,7 @@ internal fun MediaPlaybackScreen(
                     maxAheadItems = coordinator.maxAheadItems,
                 )
                 coordinator.syncUpcoming(upcoming)
+                sourcePreloadSyncAttemptKey = currentAttemptKey
             }
             return@LaunchedEffect
         }
@@ -1127,20 +1228,38 @@ internal fun MediaPlaybackScreen(
         var orderedUrls = preloadUrls
         if (!isLive) {
             if (!isReadyForPreload) return@LaunchedEffect
+            val minBufferMs = if (memoryTier == DeviceMemoryPolicy.MemoryTier.LOW) {
+                LOW_MEM_PRELOAD_START_MIN_BUFFER_MS
+            } else {
+                PRELOAD_START_MIN_BUFFER_MS
+            }
+            val waitCapMs = if (memoryTier == DeviceMemoryPolicy.MemoryTier.LOW) {
+                LOW_MEM_PRELOAD_WAIT_CAP_MS
+            } else {
+                PRELOAD_BUFFER_WAIT_CAP_MS
+            }
+            val coordinator = preloadCoordinator
+            val canCoordinatePrimary = coordinator != null &&
+                candidateIndex == 0 &&
+                !hasAutoRefreshed &&
+                typeProbeAttempt == 0 &&
+                !useSoftwareFallback
+            if (memoryTier == DeviceMemoryPolicy.MemoryTier.LOW && canCoordinatePrimary) {
+                val syncTargetKey = currentAttemptKey
+                withTimeoutOrNull(
+                    LOW_MEM_SOURCE_PRELOAD_SETTLE_DELAY_MS + LOW_MEM_PRELOAD_WAIT_CAP_MS + 500L,
+                ) {
+                    snapshotFlow { sourcePreloadSyncAttemptKey == syncTargetKey }.first { it }
+                }
+            }
             withContext(Dispatchers.Main.immediate) {
                 var waitedMs = 0L
-                while (waitedMs < PRELOAD_BUFFER_WAIT_CAP_MS) {
+                while (waitedMs < waitCapMs) {
                     val bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
-                    if (bufferedAheadMs >= PRELOAD_START_MIN_BUFFER_MS || !player.playWhenReady) break
+                    if (bufferedAheadMs >= minBufferMs || !player.playWhenReady) break
                     delay(PRELOAD_POLL_INTERVAL_MS)
                     waitedMs += PRELOAD_POLL_INTERVAL_MS
                 }
-                val coordinator = preloadCoordinator
-                val canCoordinatePrimary = coordinator != null &&
-                    candidateIndex == 0 &&
-                    !hasAutoRefreshed &&
-                    typeProbeAttempt == 0 &&
-                    !useSoftwareFallback
                 if (canCoordinatePrimary) {
                     coordinator!!.awaitPrimarySettled(SOURCE_PRELOAD_WAIT_CAP_MS)
                     orderedUrls = MediaPreloadPlanner.orderDiskPreloadUrls(
@@ -1568,6 +1687,7 @@ internal fun MediaPlaybackScreen(
                     pendingFallbackPositionMs = null
                     pendingFallbackShouldPlay = null
                     notifiedFallbackToasts.clear()
+                    triedOversizeIndices.clear()
                     if (wasWedged) {
                         wedgedPlayerRef.set(player)
                         playerRecoveryGeneration++

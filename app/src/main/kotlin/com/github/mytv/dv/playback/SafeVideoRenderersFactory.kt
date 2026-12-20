@@ -3,15 +3,30 @@ package com.github.mytv.dv.playback
 import android.content.Context
 import android.os.Handler
 import androidx.media3.common.Format
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import com.github.mytv.dv.domain.playback.DecoderStrategy
+
+/**
+ * Snapshot emitted when a runtime video format rejects every hardware decoder,
+ * tagged with the originating media item identity so late main-thread callbacks
+ * cannot downgrade a different video or candidate.
+ */
+internal data class OversizeHardwareEvent(
+    val sourceMediaId: String,
+    val sourceUrl: String,
+    val width: Int,
+    val height: Int,
+    val mimeType: String?,
+)
 
 /**
  * [DefaultRenderersFactory] whose video renderer prevents oversize video streams
@@ -25,6 +40,7 @@ internal class SafeVideoRenderersFactory(
     context: Context,
     private val strategy: DecoderStrategy,
     private val useSoftwareFallback: Boolean,
+    private val onOversizeHardwareRejected: ((OversizeHardwareEvent) -> Unit)? = null,
 ) : DefaultRenderersFactory(context) {
 
     override fun buildVideoRenderers(
@@ -51,6 +67,7 @@ internal class SafeVideoRenderersFactory(
                 strategy = strategy,
                 useSoftwareFallback = useSoftwareFallback,
                 codecSelector = mediaCodecSelector,
+                onOversizeHardwareRejected = onOversizeHardwareRejected,
             ),
         )
     }
@@ -62,7 +79,41 @@ internal class SafeMediaCodecVideoRenderer(
     private val strategy: DecoderStrategy,
     private val useSoftwareFallback: Boolean,
     private val codecSelector: MediaCodecSelector,
+    private val onOversizeHardwareRejected: ((OversizeHardwareEvent) -> Unit)? = null,
 ) : MediaCodecVideoRenderer(builder) {
+
+    private var currentMediaPeriodId: MediaSource.MediaPeriodId? = null
+
+    override fun onStreamChanged(
+        formats: Array<Format>,
+        startPositionUs: Long,
+        offsetUs: Long,
+        mediaPeriodId: MediaSource.MediaPeriodId,
+    ) {
+        currentMediaPeriodId = mediaPeriodId
+        super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
+    }
+
+    private fun reportOversizeHardwareRejected(format: Format) {
+        val callback = onOversizeHardwareRejected ?: return
+        val periodId = currentMediaPeriodId ?: return
+        val currentTimeline = timeline
+        if (currentTimeline.isEmpty) return
+        val periodIndex = currentTimeline.getIndexOfPeriod(periodId.periodUid)
+        if (periodIndex < 0) return
+        val windowIndex = currentTimeline.getPeriod(periodIndex, Timeline.Period()).windowIndex
+        val mediaItem = currentTimeline.getWindow(windowIndex, Timeline.Window()).mediaItem
+        val sourceUrl = mediaItem.localConfiguration?.uri?.toString() ?: return
+        callback.invoke(
+            OversizeHardwareEvent(
+                sourceMediaId = mediaItem.mediaId,
+                sourceUrl = sourceUrl,
+                width = format.width,
+                height = format.height,
+                mimeType = format.sampleMimeType,
+            ),
+        )
+    }
 
     override fun getDecoderInfos(
         mediaCodecSelector: MediaCodecSelector,
@@ -70,7 +121,8 @@ internal class SafeMediaCodecVideoRenderer(
         requiresSecureDecoder: Boolean,
     ): MutableList<MediaCodecInfo> {
         val ordered = super.getDecoderInfos(mediaCodecSelector, decoderFormat, requiresSecureDecoder)
-        return DecoderCapabilityChecker.filterDecodersForVideoFormat(
+        val hadHardware = ordered.any(DecoderCapabilityChecker::isHardwareMediaCodec)
+        val filtered = DecoderCapabilityChecker.filterDecodersForVideoFormat(
             orderedInfos = ordered,
             width = decoderFormat.width,
             height = decoderFormat.height,
@@ -85,6 +137,15 @@ internal class SafeMediaCodecVideoRenderer(
                 )
             },
         ).toMutableList()
+        if (
+            !useSoftwareFallback &&
+            strategy != DecoderStrategy.SOFTWARE_FIRST &&
+            hadHardware &&
+            filtered.none(DecoderCapabilityChecker::isHardwareMediaCodec)
+        ) {
+            reportOversizeHardwareRejected(decoderFormat)
+        }
+        return filtered
     }
 
     override fun canReuseCodec(
@@ -116,6 +177,7 @@ internal class SafeMediaCodecVideoRenderer(
                 emptyList()
             }
             val hasSoftwareAlternative = candidates.any(DecoderCapabilityChecker::isSoftwareMediaCodec)
+            val hasAnyHardware = candidates.any(DecoderCapabilityChecker::isHardwareMediaCodec)
             val hasSupportedHardware = candidates.any { candidate ->
                 DecoderCapabilityChecker.isHardwareMediaCodec(candidate) &&
                     DecoderCapabilityChecker.isHardwareCodecSizeSupported(
@@ -123,6 +185,9 @@ internal class SafeMediaCodecVideoRenderer(
                         width = newFormat.width,
                         height = newFormat.height,
                     )
+            }
+            if (activeIsSoftware && !hasSupportedHardware && hasAnyHardware) {
+                reportOversizeHardwareRejected(newFormat)
             }
             if (
                 DecoderCapabilityChecker.shouldDiscardCodecForFormatChange(

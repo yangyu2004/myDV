@@ -1,7 +1,9 @@
 package com.github.mytv.dv.feature.player
 
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import com.github.mytv.dv.domain.playback.DecoderStrategy
+import com.github.mytv.dv.domain.playback.HardwareVideoLimits
 import com.github.mytv.dv.domain.playback.StreamCodec
 
 internal const val FIRST_FRAME_TIMEOUT_MS = 8_000L
@@ -9,6 +11,7 @@ internal const val PLAYBACK_WATCHDOG_INITIAL_DELAY_MS = 1_000L
 internal const val PLAYBACK_LOOPER_STALL_TIMEOUT_MS = 3_500L
 internal const val PLAYER_DETACH_SURFACE_TIMEOUT_MS = 500L
 internal const val PLAYER_RELEASE_TIMEOUT_MS = 500L
+internal const val MAX_OVERSIZE_FALLBACK_HOPS = 2
 
 internal enum class FallbackFailureReason {
     FIRST_FRAME_TIMEOUT,
@@ -204,5 +207,85 @@ internal object FirstFrameFallbackController {
             null
         }
         return FallbackDecision(terminalHint = hint)
+    }
+
+    /**
+     * Picks a hardware-safe lower-resolution (or HEVC-capable) candidate when the runtime
+     * video format (e.g. 1922x1080 on 1920x1088 TV OMX decoders) rejects every hardware decoder.
+     *
+     * Returns `null` when no safer candidate exists so playback keeps its software fallback.
+     */
+    fun decideOversizeHardwareFallback(
+        candidateUrls: List<String>,
+        candidateIndex: Int,
+        candidateCodecs: Map<String, StreamCodec>,
+        candidateDimensions: Map<String, Pair<Int, Int>>,
+        strategy: DecoderStrategy,
+        hardwareVideoLimits: HardwareVideoLimits?,
+        deviceSupportsHardwareHevc: Boolean,
+        actualWidth: Int,
+        actualHeight: Int,
+        actualMimeType: String?,
+        triedOversizeIndices: Set<Int>,
+    ): FallbackDecision? {
+        if (
+            strategy == DecoderStrategy.SOFTWARE_FIRST ||
+            actualWidth <= 0 ||
+            actualHeight <= 0 ||
+            triedOversizeIndices.size >= MAX_OVERSIZE_FALLBACK_HOPS
+        ) {
+            return null
+        }
+
+        val actualLongSide = maxOf(actualWidth, actualHeight)
+        val remainingIndices = ((candidateIndex + 1) until candidateUrls.size)
+            .filter { it !in triedOversizeIndices }
+        if (remainingIndices.isEmpty()) return null
+
+        // Priority 1: explicitly smaller resolution stream that fits target hardware limits.
+        val lowerResIndex = remainingIndices.firstOrNull { idx ->
+            val url = candidateUrls[idx]
+            val dims = candidateDimensions[url] ?: return@firstOrNull false
+            val (w, h) = dims
+            if (w <= 0 || h <= 0) return@firstOrNull false
+            if (maxOf(w, h) >= actualLongSide) return@firstOrNull false
+            val codec = candidateCodecs[url] ?: StreamCodec.UNKNOWN
+            if (strategy == DecoderStrategy.FORCE_H264 && codec == StreamCodec.HEVC) return@firstOrNull false
+            if (strategy == DecoderStrategy.FORCE_HEVC && codec == StreamCodec.H264) return@firstOrNull false
+            if (codec == StreamCodec.HEVC && !deviceSupportsHardwareHevc) return@firstOrNull false
+            val limit = hardwareVideoLimits?.limitFor(codec)
+            limit == null || limit.supports(w, h)
+        }
+        if (lowerResIndex != null) {
+            return FallbackDecision(
+                nextCandidateIndex = lowerResIndex,
+                toastMessage = "视频分辨率超出硬解上限，已自动切换较低清晰度硬解",
+            )
+        }
+
+        // Priority 2: on devices whose hardware HEVC decoder accepts the oversize frame (e.g. 4K HEVC).
+        val hevcLimit = hardwareVideoLimits?.hevc
+        val hevcSupportsActual = hevcLimit?.supports(actualWidth, actualHeight) == true
+        if (
+            actualMimeType.equals(MimeTypes.VIDEO_H264, ignoreCase = true) &&
+            strategy != DecoderStrategy.FORCE_H264 &&
+            deviceSupportsHardwareHevc &&
+            hevcSupportsActual
+        ) {
+            val hevcIndex = remainingIndices.firstOrNull { idx ->
+                val url = candidateUrls[idx]
+                if (candidateCodecs[url] != StreamCodec.HEVC) return@firstOrNull false
+                val dims = candidateDimensions[url]
+                dims == null || dims.first <= 0 || dims.second <= 0 || hevcLimit.supports(dims.first, dims.second)
+            }
+            if (hevcIndex != null) {
+                return FallbackDecision(
+                    nextCandidateIndex = hevcIndex,
+                    toastMessage = "H.264 分辨率超出硬解上限，已自动切换 HEVC 硬解",
+                )
+            }
+        }
+
+        return null
     }
 }

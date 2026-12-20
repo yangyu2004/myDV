@@ -122,7 +122,14 @@ class PlaybackUrlSelector {
         } else {
             deduplicated
         }
-        return ordered.map { PlaybackCandidate(url = it.url, codec = it.codec) }
+        return ordered.map {
+            PlaybackCandidate(
+                url = it.url,
+                codec = it.codec,
+                width = it.width,
+                height = it.height,
+            )
+        }
     }
 
     fun selectFallbackUrls(item: VideoItem?, quality: VideoQuality = VideoQuality.AUTO): List<String> =

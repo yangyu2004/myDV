@@ -32,6 +32,7 @@ private const val INITIAL_OVERLAY_HIDE_MILLIS = 2_800L
 private const val RESUMED_OVERLAY_HIDE_MILLIS = 2_500L
 private const val ACTION_BANNER_DURATION_MILLIS = 1_800L
 private const val COVER_PREWARM_DELAY_MILLIS = 250L
+private const val LOW_MEM_COVER_PREWARM_DELAY_MILLIS = 2_800L
 internal val PLAYER_COVER_TARGET_SIZE = 960 to 540
 
 @UnstableApi
@@ -132,6 +133,7 @@ internal fun VideoPlayerScreen(
     }
     val playbackUrls = remember(playbackPlan) { playbackPlan.map { it.url } }
     val candidateCodecs = remember(playbackPlan) { playbackPlan.associate { it.url to it.codec } }
+    val candidateDimensions = remember(playbackPlan) { playbackPlan.associate { it.url to (it.width to it.height) } }
     val url = playbackUrls.firstOrNull()
     val fallbackUrls = remember(playbackUrls) { playbackUrls.drop(1) }
     val emptyUrlMessage = remember(selected, playbackUrls, settings.decoderStrategy) {
@@ -221,9 +223,14 @@ internal fun VideoPlayerScreen(
             )
         }.items
     }
-    LaunchedEffect(items, selectedIndex, context, coverPrewarmCount, coverTargetSizePx) {
+    LaunchedEffect(items, selectedIndex, context, memoryTier, coverPrewarmCount, coverTargetSizePx) {
         if (selectedIndex < 0 || coverPrewarmCount <= 0) return@LaunchedEffect
-        delay(COVER_PREWARM_DELAY_MILLIS)
+        val prewarmDelayMs = if (memoryTier == DeviceMemoryPolicy.MemoryTier.LOW) {
+            LOW_MEM_COVER_PREWARM_DELAY_MILLIS
+        } else {
+            COVER_PREWARM_DELAY_MILLIS
+        }
+        delay(prewarmDelayMs)
         val imageLoader = context.imageLoader
         items.drop(selectedIndex + 1).take(coverPrewarmCount).forEach { neighbor ->
             val coverUrl = neighbor.video?.coverUrls?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
@@ -335,6 +342,9 @@ internal fun VideoPlayerScreen(
         showControllerOnConfirm = false,
         decoderStrategy = settings.decoderStrategy,
         candidateCodecs = candidateCodecs,
+        candidateDimensions = candidateDimensions,
+        hardwareVideoLimits = hardwareVideoLimits,
+        deviceSupportsHardwareHevc = supportsHardwareHevc,
         emptyUrlMessage = emptyUrlMessage,
         coverUrls = currentCoverUrls,
         coverTargetSizePx = coverTargetSizePx,

@@ -17,10 +17,12 @@ enum class StreamCodec {
     UNKNOWN,
 }
 
-/** Playback URL paired with its inferred stream codec family. */
+/** Playback URL paired with its inferred stream codec family and dimensions. */
 data class PlaybackCandidate(
     val url: String,
     val codec: StreamCodec = StreamCodec.UNKNOWN,
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 /** Orientation-independent maximum video resolution supported by a hardware decoder. */
